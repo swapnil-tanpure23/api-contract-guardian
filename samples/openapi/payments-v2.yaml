@@ -1,0 +1,106 @@
+openapi: 3.0.3
+info:
+  title: Payments Service
+  version: 1.5.0
+paths:
+  /payments:
+    get:
+      operationId: listPayments
+      tags: [payments]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+        # CHANGE: new required query parameter (breaking for existing clients)
+        - name: region
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Payments page
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Payment"
+    post:
+      operationId: createPayment
+      tags: [payments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+  /payments/{paymentId}:
+    parameters:
+      - name: paymentId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getPayment
+      tags: [payments]
+      responses:
+        "200":
+          description: A payment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "404":
+          description: Not found
+    # CHANGE: DELETE /payments/{paymentId} removed
+components:
+  schemas:
+    PaymentRequest:
+      type: object
+      # CHANGE: reference is now required
+      required: [amount, currency, reference]
+      properties:
+        amount:
+          type: integer
+          format: int64
+        currency:
+          type: string
+          # CHANGE: JPY removed from accepted values
+          enum: [USD, EUR]
+        reference:
+          type: string
+          maxLength: 64
+    Payment:
+      type: object
+      required: [id, amount, currency, status]
+      properties:
+        id:
+          type: string
+        amount:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        status:
+          type: string
+          # CHANGE: new response enum value
+          enum: [PENDING, SETTLED, FAILED, REFUNDED]
+        # CHANGE: legacyStatus removed from the response
+        reference:
+          type: string
+        # CHANGE: new optional response property
+        settledAt:
+          type: string
+          format: date-time

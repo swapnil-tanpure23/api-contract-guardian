@@ -1,0 +1,43 @@
+package com.example.apiguardian.analysis.domain;
+
+/** Semantic change kinds emitted by the diff engine. Classification happens later, in rules. */
+public enum ChangeType {
+    // Operations
+    OPERATION_ADDED,
+    OPERATION_REMOVED,
+    OPERATION_ID_CHANGED,
+    OPERATION_DEPRECATED,
+
+    // Parameters
+    PARAMETER_ADDED,
+    PARAMETER_REMOVED,
+    PARAMETER_REQUIRED_CHANGED,
+    PARAMETER_SERIALIZATION_CHANGED,
+
+    // Request body / responses
+    REQUEST_BODY_ADDED,
+    REQUEST_BODY_REMOVED,
+    REQUEST_BODY_REQUIRED_CHANGED,
+    MEDIA_TYPE_ADDED,
+    MEDIA_TYPE_REMOVED,
+    RESPONSE_STATUS_ADDED,
+    RESPONSE_STATUS_REMOVED,
+
+    // Schemas (direction carried on the change)
+    PROPERTY_ADDED,
+    PROPERTY_REMOVED,
+    PROPERTY_REQUIRED_CHANGED,
+    TYPE_CHANGED,
+    FORMAT_CHANGED,
+    NULLABLE_CHANGED,
+    ENUM_VALUE_ADDED,
+    ENUM_VALUE_REMOVED,
+    ENUM_CONSTRAINT_ADDED,
+    ENUM_CONSTRAINT_REMOVED,
+    ADDITIONAL_PROPERTIES_CHANGED,
+    READ_WRITE_ONLY_CHANGED,
+    COMPOSITION_CHANGED,
+
+    // Security
+    SECURITY_REQUIREMENT_CHANGED
+}

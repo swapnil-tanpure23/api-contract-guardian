@@ -1,0 +1,15 @@
+{
+  "base": "samples/openapi/payments-v1.yaml",
+  "head": "samples/openapi/payments-v2.yaml",
+  "ruleSetVersion": "2026.12.0",
+  "expectedFindingsByRule": {
+    "CG-OP-001": { "compatibility": "BREAKING", "count": 1, "note": "DELETE /payments/{paymentId} removed" },
+    "CG-PARAM-001": { "compatibility": "BREAKING", "count": 1, "note": "GET /payments adds required query parameter 'region'" },
+    "CG-REQ-013": { "compatibility": "BREAKING", "count": 1, "note": "POST /payments request property 'reference' became required" },
+    "CG-REQ-015": { "compatibility": "BREAKING", "count": 1, "note": "POST /payments request enum 'currency' drops JPY" },
+    "CG-RES-010": { "compatibility": "BREAKING", "count": 3, "note": "'legacyStatus' removed from Payment in 3 responses" },
+    "CG-RES-011": { "compatibility": "NON_BREAKING", "count": 3, "note": "'settledAt' added to Payment in 3 responses" },
+    "CG-RES-014": { "compatibility": "POTENTIALLY_BREAKING", "count": 3, "note": "'status' enum gains REFUNDED in 3 responses" }
+  },
+  "totalFindings": 13
+}

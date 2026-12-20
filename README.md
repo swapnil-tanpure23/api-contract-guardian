@@ -1,0 +1,133 @@
+# API Contract Guardian
+
+Detects API contract changes, classifies their compatibility deterministically, and shows
+evidence-backed findings. AI assists with explanations; it never decides what is breaking.
+
+> Built from `API_Contract_Guardian_Specification.md` v1.0. This repository currently implements
+> **Phase 0 + the "Recommended First Build" vertical slice (spec §31)** plus the deterministic
+> engine of Phase 2. See [docs/product/implementation-status.md](docs/product/implementation-status.md)
+> for exactly what exists and what does not.
+
+## What works today
+
+1. Register a repository and an OpenAPI file location (tenant-scoped REST API).
+2. Upload OpenAPI 3.0 / 3.1 documents (YAML or JSON) as immutable, content-addressed snapshots.
+   Invalid, oversized or unsafe documents (remote `$ref`, dangling refs) are rejected with
+   structured RFC 9457 errors.
+3. Request an analysis of base → head. It is queued durably (`202 Accepted`), processed
+   asynchronously by a worker, idempotent, retried with backoff, and never reported as
+   "no issues" when it fails.
+4. A deterministic semantic diff + 58-rule compatibility catalog produces findings with rule ID,
+   compatibility, severity, exact JSON Pointers, before/after values, client impact, assumptions
+   and remediation. Organization policy can override a rule's classification.
+5. React dashboard lists analyses and shows findings grouped by compatibility.
+6. Python AI service returns grounded explanations for findings: strict output validation,
+   redaction, prompt-injection delimiting, and a deterministic fallback when the LLM is
+   disabled or misbehaves. **Not yet called by the backend** (Phase 5).
+
+## Architecture
+
+```text
+apps/web (React/TS) ──/api──▶ apps/backend (Spring Boot modular monolith) ──▶ PostgreSQL
+                                 │  repository · specification · analysis modules
+                                 │  AnalysisWorker ◀─ durable job queue (analysis table, SKIP LOCKED)
+                                 └─ artifact store (content-addressed; filesystem adapter in dev)
+apps/ai-service (FastAPI) ── LLM provider port (none | openai)       [not wired to backend yet]
+```
+
+Details: [system overview](docs/architecture/system-overview.md) ·
+[analysis workflow](docs/architecture/analysis-workflow.md) ·
+[compatibility rules](docs/architecture/compatibility-rules.md) ·
+[ADRs](docs/adr/) · [threat model](docs/security/threat-model.md)
+
+## Prerequisites
+
+| Tool | Version | Notes |
+|---|---|---|
+| JDK | 21 | Maven is provided by `./mvnw` |
+| Node.js | 22 LTS recommended (≥ 20.19) | ESLint 10 needs ≥ 20.19 |
+| Python | 3.12 | |
+| Docker | optional | Only needed for `docker compose`; the backend can run without it |
+
+## Quick start (no Docker needed)
+
+```powershell
+# 1. Backend on :8080 with embedded PostgreSQL (real Postgres binaries, data in apps/backend/.data)
+cd apps/backend
+./mvnw spring-boot:test-run
+
+# 2. In a second terminal: seed a demo analysis (payments v1 -> v2, 7 breaking changes)
+python scripts/demo_analysis.py
+
+# 3. Dashboard on :5173 (proxies /api to :8080)
+cd apps/web
+copy .env.example .env.local
+npm install
+npm run dev
+```
+
+Open the "Dashboard:" link the demo script prints.
+
+### With Docker / your own PostgreSQL
+
+```powershell
+docker compose -f infrastructure/compose/docker-compose.yml up -d
+cd apps/backend
+$env:SPRING_PROFILES_ACTIVE = "local"; $env:DATABASE_PASSWORD = "change_me"; ./mvnw spring-boot:run
+```
+
+Flyway migrates the schema on startup; the `local` profile also seeds the dev organization
+`00000000-0000-0000-0000-000000000001`.
+
+### AI service
+
+```powershell
+cd apps/ai-service
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.lock
+.venv\Scripts\uvicorn app.main:app --port 8000
+```
+
+`AI_PROVIDER=none` (default) returns deterministic template explanations. To use a model set
+`AI_PROVIDER=openai`, `AI_API_KEY`, `AI_MODEL` (see `.env.example`).
+
+## Tests
+
+```powershell
+cd apps/backend; ./mvnw verify            # 55 tests: parser, rule matrix, fixtures, HTTP+PostgreSQL integration
+cd apps/ai-service; .venv\Scripts\ruff check .; .venv\Scripts\python -m pytest
+cd apps/web; npm run lint; npm run typecheck; npm test; npm run build
+```
+
+Backend integration tests use Testcontainers when Docker is available and embedded PostgreSQL
+otherwise — always a real PostgreSQL, never an in-memory substitute.
+
+## API at a glance
+
+All `/api/v1` endpoints are tenant-scoped. **Local dev only:** the tenant comes from the
+`X-Organization-Id` header, enabled solely by the `local` profile
+([ADR 0004](docs/adr/0004-tenant-resolution-dev-stub.md)). Without it every request is `401`.
+
+| Method | Path | |
+|---|---|---|
+| POST/GET | `/api/v1/repositories` | register / list |
+| GET/PATCH/DELETE | `/api/v1/repositories/{id}` | read / update branch / disconnect |
+| POST/GET | `/api/v1/repositories/{id}/specifications` | register spec path / list |
+| POST | `/api/v1/specifications/{id}/snapshots` | upload document (`{content, commitSha?, label?}`) |
+| POST | `/api/v1/specifications/{id}/validate` | validate without storing |
+| POST | `/api/v1/analyses` | request analysis → `202` (+ optional `Idempotency-Key`) |
+| GET | `/api/v1/analyses[/{id}]` | list / status + summary |
+| GET | `/api/v1/analyses/{id}/findings?compatibility=BREAKING` | paged findings |
+| POST | `/api/v1/analyses/{id}/reprocess` | re-queue a FAILED analysis |
+
+## Repository layout
+
+```text
+apps/backend        Spring Boot 3.5 / Java 21 modular monolith (api-server + analysis worker)
+apps/ai-service     FastAPI service: grounded explanations, provider abstraction
+apps/web            React 19 + TypeScript dashboard
+samples/            OpenAPI fixtures + expected findings (shared by backend tests)
+docs/               architecture, ADRs, security, runbooks, API guidelines
+infrastructure/     docker compose for local dependencies
+scripts/            demo and developer scripts
+```

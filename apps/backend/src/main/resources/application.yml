@@ -23,10 +23,24 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  session:
+    # Server-side sessions in PostgreSQL (tables created by Flyway V4), shared by all instances.
+    jdbc:
+      initialize-schema: never
 
 server:
   port: ${APP_PORT:8080}
   shutdown: graceful
+  # Behind a TLS-terminating proxy set FORWARD_HEADERS_STRATEGY=framework so the OAuth redirect URI uses https.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+  servlet:
+    session:
+      timeout: ${SESSION_IDLE_TIMEOUT:2h}
+      cookie:
+        name: GUARDIAN_SESSION
+        http-only: true
+        same-site: lax
+        secure: ${SESSION_COOKIE_SECURE:true}
   error:
     include-stacktrace: never
     include-message: never
@@ -73,9 +87,19 @@ guardian:
       lease: 2m
       max-attempts: 5
       retry-base-delay: 10s
+  auth:
+    # "Sign in with GitHub" uses the GitHub App's OAuth client. Sign-in is off while unset.
+    github:
+      client-id: ${GITHUB_OAUTH_CLIENT_ID:}
+      client-secret: ${GITHUB_OAUTH_CLIENT_SECRET:}
+      web-url: ${GITHUB_WEB_URL:https://github.com}
+    # Where the browser lands after signing in (the dashboard).
+    success-url: ${AUTH_SUCCESS_URL:/}
+    allow-organization-creation: ${ALLOW_ORGANIZATION_CREATION:true}
   security:
-    # DEV STUB: trust X-Organization-Id header as the tenant. Never enable outside local/test.
+    # DEV STUB: trust X-Organization-Id header as the tenant. Startup refuses it outside the local/test profiles.
     dev-tenant-header-enabled: false
+    secure-cookies: ${SESSION_COOKIE_SECURE:true}
   cors:
     allowed-origins: ""
 
@@ -86,9 +110,17 @@ spring:
       on-profile: local
   flyway:
     locations: classpath:db/migration,classpath:db/seed
+server:
+  servlet:
+    session:
+      cookie:
+        secure: false
 guardian:
   security:
     dev-tenant-header-enabled: true
+    secure-cookies: false
+  auth:
+    success-url: ${AUTH_SUCCESS_URL:http://localhost:5173/}
   cors:
     allowed-origins: "http://localhost:5173"
   github:

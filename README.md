@@ -25,9 +25,13 @@ evidence-backed findings. AI assists with explanations; it never decides what is
    on the PR, created once and then updated. Duplicates are ignored; failures retry and are
    dead-lettered visibly. See [docs/integrations/github-app.md](docs/integrations/github-app.md).
    Try it locally without GitHub: `python scripts/simulate_pr_webhook.py`.
-6. Findings carry base/head **line numbers**, and findings from one edit are grouped as one change.
-7. React dashboard lists analyses, shows the PR check, and shows findings grouped by compatibility.
-8. Python AI service returns grounded explanations for findings: strict output validation,
+6. **Sign in with GitHub**, organizations with viewer / member / admin roles, CSRF-protected
+   server-side sessions in PostgreSQL, proof of access before a GitHub installation is bound,
+   and an append-only **audit log** of sensitive actions.
+7. Findings carry base/head **line numbers**, and findings from one edit are grouped as one change.
+8. React dashboard: sign-in, organization switcher, members and audit pages, analyses with PR
+   check and findings grouped by compatibility.
+9. Python AI service returns grounded explanations for findings: strict output validation,
    redaction, prompt-injection delimiting, and a deterministic fallback when the LLM is
    disabled or misbehaves. **Not yet called by the backend** (Phase 5).
 
@@ -117,12 +121,23 @@ otherwise — always a real PostgreSQL, never an in-memory substitute.
 
 ## API at a glance
 
-All `/api/v1` endpoints are tenant-scoped. **Local dev only:** the tenant comes from the
-`X-Organization-Id` header, enabled solely by the `local` profile
-([ADR 0004](docs/adr/0004-tenant-resolution-dev-stub.md)). Without it every request is `401`.
+Users sign in with GitHub; sessions are server-side ([ADR 0007](docs/adr/0007-authentication-and-authorization.md)).
+Every `/api/v1` request acts for one organization, named by `X-Organization-Id` (optional when
+the user belongs to exactly one) and checked against the user's membership and role:
+`GET` needs **viewer**, changes need **member**, managing repositories, members and the audit log
+needs **admin**. Changes made with a session must echo the `XSRF-TOKEN` cookie as `X-XSRF-TOKEN`.
+**Local dev only:** without sign-in, the `local` profile trusts `X-Organization-Id` as before;
+startup refuses that mode under any other profile.
 
 | Method | Path | |
 |---|---|---|
+| GET | `/api/v1/auth/session` | who is signed in, their organizations, sign-in URL (public) |
+| GET | `/oauth2/authorization/github` | start "Sign in with GitHub" (browser) |
+| POST | `/api/v1/auth/logout` | sign out |
+| POST | `/api/v1/organizations` | create an organization (caller becomes admin) |
+| GET/POST | `/api/v1/members` | list / add by GitHub login (user must have signed in once) |
+| PATCH/DELETE | `/api/v1/members/{userId}` | change role / remove (an organization keeps ≥ 1 admin) |
+| GET | `/api/v1/audit-events` | append-only audit log (admin) |
 | POST/GET | `/api/v1/repositories` | register / list |
 | GET/PATCH/DELETE | `/api/v1/repositories/{id}` | read / update branch / disconnect |
 | POST/GET | `/api/v1/repositories/{id}/specifications` | register spec path / list |

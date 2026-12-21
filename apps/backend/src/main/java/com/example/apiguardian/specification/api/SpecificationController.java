@@ -1,5 +1,9 @@
 package com.example.apiguardian.specification.api;
 
+import com.example.apiguardian.audit.application.AuditLog;
+import com.example.apiguardian.shared.tenant.RequireRole;
+import com.example.apiguardian.shared.tenant.Role;
+import java.util.Map;
 import com.example.apiguardian.shared.tenant.TenantId;
 import com.example.apiguardian.specification.application.SpecificationService;
 import com.example.apiguardian.specification.domain.ContractParser;
@@ -58,15 +62,20 @@ public class SpecificationController {
     }
 
     private final SpecificationService service;
+    private final AuditLog audit;
 
-    public SpecificationController(SpecificationService service) {
+    public SpecificationController(SpecificationService service, AuditLog audit) {
         this.service = service;
+        this.audit = audit;
     }
 
     @PostMapping("/api/v1/repositories/{repositoryId}/specifications")
+    @RequireRole(Role.ADMIN)
     public ResponseEntity<SpecificationResponse> register(TenantId tenant, @PathVariable UUID repositoryId,
                                                           @Valid @RequestBody RegisterSpecificationRequest body) {
         ApiSpecificationEntity spec = service.register(tenant, repositoryId, body.specPath());
+        audit.success(tenant, "specification.registered", "specification", spec.getId(),
+                Map.of("repositoryId", repositoryId.toString(), "specPath", body.specPath()));
         return ResponseEntity.created(URI.create("/api/v1/specifications/" + spec.getId()))
                 .body(SpecificationResponse.from(spec));
     }

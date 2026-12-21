@@ -10,7 +10,16 @@ export default defineConfig(({ mode }) => {
     server: {
       port: Number(env.WEB_PORT ?? 5173),
       // Same-origin in development: the backend is proxied, so no CORS or credentials in the browser.
-      proxy: { '/api': env.API_PROXY_TARGET ?? 'http://localhost:8080' },
+      // Sign-in routes are proxied too, so the session cookie stays first-party on the dashboard's origin.
+      // changeOrigin must stay false: the backend then sees the dashboard's Host, so requests are
+      // same-origin and the OAuth callback URL points back at the dashboard (as in production
+      // behind one reverse proxy).
+      proxy: Object.fromEntries(
+        ['/api', '/oauth2', '/login/oauth2'].map((path) => [
+          path,
+          { target: env.API_PROXY_TARGET ?? 'http://localhost:8080', changeOrigin: false },
+        ]),
+      ),
     },
     test: {
       environment: 'jsdom',

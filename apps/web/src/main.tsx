@@ -1,10 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router-dom';
 import { ApiError } from './api/client';
+import { AccountMenu } from './auth/AccountMenu';
+import { hasRole, useAccess } from './auth/AuthContext';
+import { AuthGate } from './auth/AuthGate';
 import { AnalysesPage } from './pages/AnalysesPage';
 import { AnalysisDetailPage } from './pages/AnalysisDetailPage';
+import { AuditPage } from './pages/AuditPage';
+import { MembersPage } from './pages/MembersPage';
 import './styles.css';
 
 const queryClient = new QueryClient({
@@ -23,15 +28,37 @@ function App() {
       <a className="skip-link" href="#content">
         Skip to content
       </a>
+      <AuthGate>
+        <Shell />
+      </AuthGate>
+    </>
+  );
+}
+
+function Shell() {
+  const { role, devMode } = useAccess();
+  const admin = hasRole(role, 'ADMIN') && !devMode;
+  return (
+    <>
       <header className="topbar">
         <Link to="/" className="brand">
           API Contract Guardian
         </Link>
+        <nav aria-label="Main" className="nav">
+          <NavLink to="/" end>
+            Analyses
+          </NavLink>
+          {!devMode && <NavLink to="/members">Members</NavLink>}
+          {admin && <NavLink to="/audit">Audit log</NavLink>}
+        </nav>
+        <AccountMenu />
       </header>
       <div id="content">
         <Routes>
           <Route path="/" element={<AnalysesPage />} />
           <Route path="/analyses/:analysisId" element={<AnalysisDetailPage />} />
+          <Route path="/members" element={<MembersPage />} />
+          <Route path="/audit" element={<AuditPage />} />
           <Route path="*" element={<main><h1>Page not found</h1><Link to="/">Go to analyses</Link></main>} />
         </Routes>
       </div>

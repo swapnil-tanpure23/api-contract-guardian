@@ -1,8 +1,15 @@
 package com.example.apiguardian.repository.api;
 
+import com.example.apiguardian.audit.application.AuditLog;
+import com.example.apiguardian.integration.github.application.InstallationAccessVerifier;
 import com.example.apiguardian.repository.application.RepositoryService;
 import com.example.apiguardian.repository.infrastructure.CodeRepositoryEntity;
+import com.example.apiguardian.shared.tenant.RequireRole;
+import com.example.apiguardian.shared.tenant.Role;
 import com.example.apiguardian.shared.tenant.TenantId;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import com.example.apiguardian.shared.web.PageResponse;
 import com.example.apiguardian.shared.web.Paging;
 import jakarta.validation.Valid;
@@ -54,16 +61,38 @@ public class RepositoryController {
     }
 
     private final RepositoryService service;
+    private final InstallationAccessVerifier installations;
+    private final AuditLog audit;
 
-    public RepositoryController(RepositoryService service) {
+    public RepositoryController(RepositoryService service, InstallationAccessVerifier installations, AuditLog audit) {
         this.service = service;
+        this.installations = installations;
+        this.audit = audit;
     }
 
+    /**
+     * Registers a repository. Binding a GitHub App installation requires GitHub to confirm that
+     * the signed-in user can access the repository through it; the repository ID is then taken
+     * from GitHub and may be omitted.
+     */
     @PostMapping
-    public ResponseEntity<RepositoryResponse> create(TenantId tenant, @Valid @RequestBody CreateRepositoryRequest body) {
+    @RequireRole(Role.ADMIN)
+    public ResponseEntity<RepositoryResponse> create(TenantId tenant, @Valid @RequestBody CreateRepositoryRequest body,
+                                                     HttpServletRequest request) {
+        String externalId = body.externalRepositoryId();
+        if (body.installationId() != null) {
+            externalId = installations.verify(tenant, request, body.owner(), body.name(), externalId,
+                    body.installationId());
+        }
         CodeRepositoryEntity created = service.register(tenant, new RepositoryService.RegisterRepository(
-                body.provider(), body.owner(), body.name(), body.defaultBranch(), body.externalRepositoryId(),
+                body.provider(), body.owner(), body.name(), body.defaultBranch(), externalId,
                 body.installationId()));
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("repository", created.getOwner() + "/" + created.getName());
+        if (created.getInstallationId() != null) {
+            details.put("installationId", created.getInstallationId());
+        }
+        audit.success(tenant, "repository.registered", "repository", created.getId(), details);
         return ResponseEntity.created(URI.create("/api/v1/repositories/" + created.getId()))
                 .body(RepositoryResponse.from(created));
     }
@@ -82,14 +111,20 @@ public class RepositoryController {
     }
 
     @PatchMapping("/{repositoryId}")
+    @RequireRole(Role.ADMIN)
     public RepositoryResponse update(TenantId tenant, @PathVariable UUID repositoryId,
                                      @Valid @RequestBody UpdateRepositoryRequest body) {
-        return RepositoryResponse.from(service.update(tenant, repositoryId, body.defaultBranch()));
+        RepositoryResponse updated = RepositoryResponse.from(service.update(tenant, repositoryId, body.defaultBranch()));
+        audit.success(tenant, "repository.updated", "repository", repositoryId,
+                body.defaultBranch() == null ? Map.of() : Map.of("defaultBranch", body.defaultBranch()));
+        return updated;
     }
 
     @DeleteMapping("/{repositoryId}")
+    @RequireRole(Role.ADMIN)
     public ResponseEntity<Void> disconnect(TenantId tenant, @PathVariable UUID repositoryId) {
         service.disconnect(tenant, repositoryId);
+        audit.success(tenant, "repository.disconnected", "repository", repositoryId, Map.of());
         return ResponseEntity.noContent().build();
     }
 }

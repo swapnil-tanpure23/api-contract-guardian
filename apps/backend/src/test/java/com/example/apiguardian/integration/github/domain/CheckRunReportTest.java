@@ -3,6 +3,8 @@ package com.example.apiguardian.integration.github.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.apiguardian.integration.github.domain.CheckRunReport.AnalysisView;
+import com.example.apiguardian.integration.github.domain.CheckRunReport.ConsumerImpactView;
+import com.example.apiguardian.integration.github.domain.CheckRunReport.ImpactView;
 import com.example.apiguardian.integration.github.domain.CheckRunReport.FindingView;
 import com.example.apiguardian.integration.github.domain.CheckRunReport.Input;
 import com.example.apiguardian.integration.github.domain.CheckRunReport.Outcome;
@@ -18,7 +20,7 @@ class CheckRunReportTest {
 
     private static Input input(Outcome outcome, AnalysisView analysis, List<FindingView> findings) {
         return new Input("Guardian", "api/openapi.yaml", BASE, HEAD, outcome, "detail", analysis, findings,
-                "https://github.com/acme/pay/blob", "https://dash/analyses/1");
+                "https://github.com/acme/pay/blob", "https://dash/analyses/1", null);
     }
 
     private static AnalysisView completed(int breaking, int potentially, int nonBreaking, int unknown) {
@@ -108,5 +110,49 @@ class CheckRunReportTest {
         assertThat(WebhookSignature.isValid("s3cret", body, "sha256=zz")).isFalse();
         assertThat(WebhookSignature.isValid("", body, signature)).isFalse();
         assertThat(WebhookSignature.isValid("s3cret", body, null)).isFalse();
+    }
+
+    // ---------------------------------------------------------------- consumer impact (ADR 0008)
+
+    private static String impactSummary(ImpactView impact) {
+        Input base = input(Outcome.ANALYSIS, completed(1, 0, 0, 0), List.of());
+        Input in = new Input(base.checkName(), base.specPath(), base.baseSha(), base.headSha(), base.outcome(),
+                base.outcomeDetail(), base.analysis(), base.findings(), base.blobUrlBase(), base.detailsUrl(), impact);
+        return CheckRunReport.render(in).summary();
+    }
+
+    @Test
+    void impactIsUnknownWithoutRegisteredConsumersOrWhenItCouldNotBeComputed() {
+        assertThat(impactSummary(new ImpactView("NO_CONSUMERS_REGISTERED", 0, List.of(), 0, 1)))
+                .contains("#### Consumer impact").contains("**Unknown.**").doesNotContain("No registered consumer");
+        assertThat(impactSummary(null)).contains("could not be determined");
+    }
+
+    @Test
+    void noKnownImpactStillSaysUnregisteredConsumersAreUnknown() {
+        assertThat(impactSummary(new ImpactView("NO_KNOWN_IMPACT", 4, List.of(), 0, 1)))
+                .contains("No registered consumer (4 in total)").contains("not registered are unknown");
+    }
+
+    @Test
+    void affectedConsumersAreListedWithTheirEvidenceCategoryAndEscaped() {
+        String summary = impactSummary(new ImpactView("IMPACT_FOUND", 3, List.of(
+                new ConsumerImpactView("Checkout | web", "checkout-web", "CONFIRMED", 2, 1),
+                new ConsumerImpactView("[Mobile](http://evil)", "mobile`app", "INFERRED", 1, 0)), 2, 3));
+        assertThat(summary)
+                .contains("| Checkout \\| web (`checkout-web`) | Confirmed | 2 | 1 |")
+                .contains("\\[Mobile](http://evil)").contains("`mobile'app`")
+                .contains("Inferred (consumer spec)")
+                .contains("2 more consumers may be affected transitively")
+                .contains("3 changes did not match any registered dependency");
+    }
+
+    @Test
+    void impactSectionIsOmittedWhenThereAreNoChanges() {
+        Input base = input(Outcome.ANALYSIS, completed(0, 0, 0, 0), List.of());
+        Input in = new Input(base.checkName(), base.specPath(), base.baseSha(), base.headSha(), base.outcome(),
+                base.outcomeDetail(), base.analysis(), base.findings(), base.blobUrlBase(), base.detailsUrl(),
+                new ImpactView("NO_RELEVANT_FINDINGS", 0, List.of(), 0, 0));
+        assertThat(CheckRunReport.render(in).summary()).doesNotContain("Consumer impact");
     }
 }

@@ -155,3 +155,119 @@ export interface AuditEvent {
   correlationId?: string;
   createdAt: string;
 }
+
+// ---------------------------------------------------------------- consumers and impact (ADR 0008)
+
+export interface Specification {
+  id: string;
+  repositoryId: string;
+  specPath: string;
+  createdAt: string;
+}
+
+export interface Consumer {
+  id: string;
+  name: string;
+  serviceIdentifier: string;
+  repositoryId: string | null;
+  description: string | null;
+  dependencyCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DependencyScope = 'API' | 'OPERATION' | 'SCHEMA';
+export type VerificationStatus = 'CONFIRMED' | 'INFERRED';
+export type ImpactConfidence = 'CONFIRMED' | 'INFERRED' | 'POSSIBLE' | 'TRANSITIVE';
+
+export interface Dependency {
+  id: string;
+  consumerId: string;
+  providerSpecificationId: string;
+  scope: DependencyScope;
+  operation: string | null;
+  fields: string[];
+  openFields: string[];
+  schemaPointer: string | null;
+  uses: string;
+  verificationStatus: VerificationStatus;
+  evidenceSource: 'MANUAL' | 'CONSUMER_SPEC';
+  evidenceReference: string;
+  lastObservedAt: string;
+  lastObservedRevision: string | null;
+  knownInLatestSnapshot: boolean | null;
+}
+
+export interface SpecImport {
+  importId: string;
+  consumerId: string;
+  providerSpecificationId: string;
+  contentSha256: string;
+  revision: string | null;
+  operationCount: number;
+  dependencies: number;
+  replacedDependencies: number;
+  unmatchedOperations: string[];
+  checkedAgainstProvider: boolean;
+  importedAt: string;
+}
+
+export interface DependencyEvidence {
+  id: string;
+  scope: DependencyScope;
+  uses: string;
+  verification: VerificationStatus;
+  source: 'MANUAL' | 'CONSUMER_SPEC';
+  evidenceReference: string;
+  lastObservedAt: string;
+  lastObservedRevision: string | null;
+}
+
+export interface ImpactFinding {
+  findingId: string;
+  ruleId: string;
+  compatibility: Compatibility;
+  title: string;
+  operation: string | null;
+  location: string | null;
+}
+
+export interface ConsumerRef {
+  consumerId: string;
+  name: string;
+  serviceIdentifier: string;
+}
+
+export interface AffectedConsumer {
+  consumer: ConsumerRef;
+  confidence: ImpactConfidence;
+  matchedFindings: number;
+  breakingFindings: number;
+  findings: { finding: ImpactFinding; confidence: ImpactConfidence; reason: string; dependency: DependencyEvidence }[];
+}
+
+export interface TransitiveConsumer {
+  consumer: ConsumerRef;
+  path: ConsumerRef[];
+  via: DependencyEvidence;
+  confidence: 'TRANSITIVE';
+}
+
+export type ImpactStatus =
+  | 'NOT_READY'
+  | 'NO_CONSUMERS_REGISTERED'
+  | 'NO_RELEVANT_FINDINGS'
+  | 'NO_KNOWN_IMPACT'
+  | 'IMPACT_FOUND';
+
+export interface Impact {
+  analysisId: string;
+  specificationId: string;
+  status: ImpactStatus;
+  registeredConsumers: number;
+  relevantFindings: number;
+  findingsTruncated: boolean;
+  consumers: AffectedConsumer[];
+  transitive: TransitiveConsumer[];
+  findingsWithoutKnownConsumers: ImpactFinding[];
+}

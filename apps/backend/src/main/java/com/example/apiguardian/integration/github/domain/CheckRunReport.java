@@ -31,17 +31,29 @@ public final class CheckRunReport {
                               String remediation, String rootCauseKey) {
     }
 
+    /** Consumer impact (ADR 0008); {@code status} is one of ImpactService.Status. */
+    public record ImpactView(String status, int registeredConsumers, List<ConsumerImpactView> consumers,
+                             int transitiveConsumers, int findingsWithoutKnownConsumers) {
+    }
+
+    /** {@code confidence} is CONFIRMED, INFERRED or POSSIBLE. */
+    public record ConsumerImpactView(String name, String serviceIdentifier, String confidence, int findings,
+                                     int breaking) {
+    }
+
     /**
+     * @param impact      consumer impact, or null when it could not be computed (reported as unknown)
      * @param blobUrlBase {@code https://github.com/<owner>/<repo>/blob}, or null to omit source links
      */
     public record Input(String checkName, String specPath, String baseSha, String headSha, Outcome outcome,
                         String outcomeDetail, AnalysisView analysis, List<FindingView> findings, String blobUrlBase,
-                        String detailsUrl) {
+                        String detailsUrl, ImpactView impact) {
     }
 
     private static final List<String> ORDER = List.of("BREAKING", "POTENTIALLY_BREAKING", "UNKNOWN", "NON_BREAKING",
             "INFORMATIONAL");
     private static final int MAX_GROUPS = 100;
+    private static final int MAX_IMPACT_ROWS = 20;
 
     private CheckRunReport() {
     }
@@ -104,10 +116,75 @@ public final class CheckRunReport {
                 |---:|---:|---:|---:|---:|
                 | %d | %d | %d | %d | %d |
                 """.formatted(a.breaking(), a.potentiallyBreaking(), a.unknown(), a.nonBreaking(), a.informational());
+        if (total > 0) {
+            summary += "\n" + impactText(in);
+        }
         if (in.detailsUrl() != null) {
             summary += "\n[Open the full analysis](" + in.detailsUrl() + ")\n";
         }
         return completed(in, name, conclusion, title, summary, findingsText(in));
+    }
+
+    /** Never claims "no consumers affected" unless consumers are registered; unknown stays unknown. */
+    static String impactText(Input in) {
+        ImpactView impact = in.impact();
+        StringBuilder sb = new StringBuilder("#### Consumer impact\n");
+        if (impact == null) {
+            return sb.append("Consumer impact could not be determined for this analysis.\n").toString();
+        }
+        switch (impact.status()) {
+            case "NO_CONSUMERS_REGISTERED" -> {
+                return sb.append("**Unknown.** No consumers are registered for this API, so affected consumers "
+                        + "cannot be determined. Register consumers and their dependencies in API Contract "
+                        + "Guardian to see who these changes affect.\n").toString();
+            }
+            case "NO_RELEVANT_FINDINGS" -> {
+                return sb.append("No change in this analysis can break an existing consumer.\n").toString();
+            }
+            case "NO_KNOWN_IMPACT" -> {
+                return sb.append("No registered consumer (").append(impact.registeredConsumers())
+                        .append(" in total) uses the changed operations or fields. Consumers that are not "
+                                + "registered are unknown.\n").toString();
+            }
+            default -> {
+                // IMPACT_FOUND
+            }
+        }
+        sb.append("| Consumer | Evidence | Matching changes | Breaking |\n|---|---|---:|---:|\n");
+        int rows = 0;
+        for (ConsumerImpactView c : impact.consumers()) {
+            if (rows++ == MAX_IMPACT_ROWS) {
+                break;
+            }
+            sb.append("| ").append(cell(c.name())).append(" (`").append(code(c.serviceIdentifier())).append("`) | ")
+                    .append(confidenceLabel(c.confidence())).append(" | ").append(c.findings()).append(" | ")
+                    .append(c.breaking()).append(" |\n");
+        }
+        if (impact.consumers().size() > MAX_IMPACT_ROWS) {
+            sb.append("\n_").append(impact.consumers().size() - MAX_IMPACT_ROWS).append(" more affected consumer(s)._\n");
+        }
+        if (impact.transitiveConsumers() > 0) {
+            sb.append("\n").append(plural(impact.transitiveConsumers(), "more consumer"))
+                    .append(" may be affected transitively, through the APIs of the consumers above.\n");
+        }
+        if (impact.findingsWithoutKnownConsumers() > 0) {
+            sb.append("\n").append(plural(impact.findingsWithoutKnownConsumers(), "change"))
+                    .append(" did not match any registered dependency; their consumers are unknown.\n");
+        }
+        return sb.toString();
+    }
+
+    private static String confidenceLabel(String confidence) {
+        return switch (confidence) {
+            case "CONFIRMED" -> "Confirmed";
+            case "INFERRED" -> "Inferred (consumer spec)";
+            default -> "Possible (uses the API)";
+        };
+    }
+
+    /** Untrusted text inside a table cell. */
+    private static String cell(String value) {
+        return code(value).replace("|", "\\|").replace("<", "&lt;").replace("[", "\\[");
     }
 
     private static String findingsText(Input in) {

@@ -51,7 +51,9 @@ function mockApi(analysis: Analysis, findings: Finding[], checks: PullRequestChe
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
-      const body: unknown = url.includes('/findings')
+      const body: unknown = url.includes('/impact')
+        ? { status: 'NO_CONSUMERS_REGISTERED', relevantFindings: 1, registeredConsumers: 0, consumers: [], transitive: [], findingsWithoutKnownConsumers: [] }
+        : url.includes('/findings')
         ? page(findings)
         : url.includes('/integrations/github/checks')
           ? page(checks)

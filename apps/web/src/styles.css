@@ -141,3 +141,21 @@ input, select { font: inherit; padding: 8px 10px; border-radius: var(--radius); 
 .button { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px; border-radius: var(--radius); border: 1px solid var(--border); text-decoration: none; }
 .primary { background: var(--text); color: var(--surface); border-color: var(--text); font-weight: 600; }
 .pager { display: flex; align-items: center; gap: 12px; margin: 16px 0; }
+
+/* Consumer impact (ADR 0008) */
+.impact { margin: 24px 0; }
+.confidence-confirmed { color: var(--green); background: var(--green-bg); }
+.confidence-inferred { color: var(--amber); background: var(--amber-bg); }
+.confidence-possible { color: var(--muted); background: var(--gray-bg); }
+.confidence-transitive { color: var(--violet); background: var(--violet-bg); }
+.plain-list { list-style: none; padding: 0; margin: 8px 0; }
+.plain-list li { margin: 4px 0; overflow-wrap: anywhere; }
+.impact-match { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.finding > summary, .unknown-impact > summary { cursor: pointer; min-height: 24px; overflow-wrap: anywhere; }
+.unknown-impact { margin: 12px 0; }
+.panel-form { display: flex; flex-direction: column; gap: 10px; align-items: stretch; max-width: 640px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 24px 0; }
+.panel-form label { display: flex; flex-direction: column; gap: 4px; }
+.panel-form h2 { margin: 0; font-size: 1.05rem; }
+.panel-form .primary { align-self: flex-start; }
+.panel-form textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; width: 100%; box-sizing: border-box; }
+td code, .check code { overflow-wrap: anywhere; }

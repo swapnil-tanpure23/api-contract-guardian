@@ -87,6 +87,24 @@ guardian:
       lease: 2m
       max-attempts: 5
       retry-base-delay: 10s
+  ai:
+    # AI explanation stage (ADR 0009). Off by default: deterministic analysis never depends on it.
+    enabled: ${AI_ENABLED:false}
+    service-url: ${AI_SERVICE_URL:http://localhost:8000}
+    # Sent as X-Internal-Token; must match the AI service's AI_SERVICE_TOKEN.
+    service-token: ${AI_SERVICE_TOKEN:}
+    timeout: ${AI_SERVICE_TIMEOUT:60s}
+    # hashing (built in, no network) | ai-service (the AI service's configured embedding model)
+    embeddings: ${AI_EMBEDDINGS:hashing}
+    embedding-model: ${AI_EMBEDDING_MODEL:}
+    max-root-causes: 100
+    batch-size: 10
+    worker:
+      enabled: true
+      poll-interval: 2s
+      lease: 5m
+      max-attempts: 3
+      retry-base-delay: 30s
   auth:
     # "Sign in with GitHub" uses the GitHub App's OAuth client. Sign-in is off while unset.
     github:

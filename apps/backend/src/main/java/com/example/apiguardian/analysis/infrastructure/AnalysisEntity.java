@@ -41,7 +41,8 @@ public class AnalysisEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private Status status;
-    @Column(name = "ai_status", nullable = false)
+    /** Written by the AI stage through JDBC (ADR 0009); JPA never overwrites it after insert. */
+    @Column(name = "ai_status", nullable = false, updatable = false)
     private String aiStatus;
     @Column(name = "test_status", nullable = false)
     private String testStatus;

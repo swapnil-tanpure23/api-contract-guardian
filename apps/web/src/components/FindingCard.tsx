@@ -1,11 +1,20 @@
-import type { Finding } from '../api/types';
+import type { Explanation, Finding } from '../api/types';
+import { ExplanationBlock } from './Explanation';
 import { CompatibilityBadge } from './StatusBadge';
 
 /**
  * One evidence-backed change: rule, exact location, before/after, impact, remediation.
  * {@code related} are findings with the same root cause (one edit affecting several operations).
  */
-export function FindingCard({ finding, related = [finding] }: { finding: Finding; related?: Finding[] }) {
+export function FindingCard({
+  finding,
+  related = [finding],
+  explanation,
+}: {
+  finding: Finding;
+  related?: Finding[];
+  explanation?: Explanation;
+}) {
   const { evidence } = finding;
   const operations = [...new Set(related.map((f) => f.operation).filter((o): o is string => !!o))];
   const lines = [
@@ -75,10 +84,13 @@ export function FindingCard({ finding, related = [finding] }: { finding: Finding
       {evidence.assumptions && evidence.assumptions.length > 0 && (
         <p className="muted">Assumes: {evidence.assumptions.join(' ')}</p>
       )}
+      {explanation && <ExplanationBlock explanation={explanation} />}
       <footer className="muted small">
         {evidence.classificationSource === 'POLICY_OVERRIDE' ? 'Classified by policy override' : 'Classified by rule default'}
         {' · '}
-        {finding.aiContributed ? 'AI-assisted explanation' : 'Deterministic evidence only'}
+        {explanation?.generatedBy === 'MODEL'
+          ? 'Deterministic classification · AI-generated explanation'
+          : 'Deterministic evidence only'}
       </footer>
     </article>
   );

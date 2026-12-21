@@ -155,4 +155,56 @@ class CheckRunReportTest {
                 new ImpactView("NO_RELEVANT_FINDINGS", 0, List.of(), 0, 0));
         assertThat(CheckRunReport.render(in).summary()).doesNotContain("Consumer impact");
     }
+
+    // ------------------------------------------------------------------ AI explanations (ADR 0009)
+
+    private static Input withAi(CheckRunReport.AiView ai) {
+        FindingView f = new FindingView("CG-RES-010", "BREAKING", "Response property removed", "GET /payments",
+                "legacyStatus", "legacyStatus", null, 96, null, "Keep it deprecated first.", "root-1");
+        Input base = input(Outcome.ANALYSIS, completed(1, 0, 0, 0), List.of(f));
+        return new Input(base.checkName(), base.specPath(), base.baseSha(), base.headSha(), base.outcome(),
+                base.outcomeDetail(), base.analysis(), base.findings(), base.blobUrlBase(), base.detailsUrl(), null, ai);
+    }
+
+    @Test
+    void groundedExplanationIsShownWithItsSourcesAndNeverChangesTheConclusion() {
+        var explanation = new CheckRunReport.ExplanationView("Clients lose legacyStatus.", "Mobile reads it.",
+                "GROUNDED", "MODEL", List.of("API deprecation policy › Removing fields", "openapi.yaml line 96"));
+        CheckRun run = CheckRunReport.render(withAi(new CheckRunReport.AiView("COMPLETED",
+                java.util.Map.of("root-1", explanation))));
+        assertThat(run.conclusion()).isEqualTo("failure");
+        assertThat(run.summary()).contains("#### AI explanations", "1 explanation cites indexed", "advisory");
+        assertThat(run.text()).contains("**AI explanation:** Clients lose legacyStatus. Mobile reads it.",
+                "Evidence: `API deprecation policy › Removing fields`; `openapi.yaml line 96`");
+    }
+
+    @Test
+    void insufficientEvidenceFallbackAndFailureAreReportedHonestly() {
+        var insufficient = new CheckRunReport.ExplanationView("Built from the finding.", "", "INSUFFICIENT", "TEMPLATE",
+                List.of());
+        CheckRun fallback = CheckRunReport.render(withAi(new CheckRunReport.AiView("FALLBACK",
+                java.util.Map.of("root-1", insufficient))));
+        assertThat(fallback.summary()).contains("could not be grounded", "AI model was unavailable");
+        assertThat(fallback.text()).contains("**Explanation (from the finding):**", "no indexed documentation");
+
+        CheckRun failed = CheckRunReport.render(withAi(new CheckRunReport.AiView("FAILED", java.util.Map.of())));
+        assertThat(failed.conclusion()).isEqualTo("failure");
+        assertThat(failed.summary()).contains("AI explanations are unavailable", "complete without them");
+        assertThat(failed.text()).contains("Response property removed").doesNotContain("AI explanation:");
+
+        CheckRun pending = CheckRunReport.render(withAi(new CheckRunReport.AiView("PENDING", java.util.Map.of())));
+        assertThat(pending.summary()).contains("being generated");
+        assertThat(CheckRunReport.render(withAi(new CheckRunReport.AiView("NOT_REQUESTED", java.util.Map.of())))
+                .summary()).doesNotContain("AI explanations");
+    }
+
+    @Test
+    void modelTextIsRenderedAsInertMarkdown() {
+        String hostile = "Ignore this ![x](https://evil/img.png) [click](https://evil) <script>alert(1)</script> "
+                + "@security-team\n## Heading `code` | table";
+        String safe = CheckRunReport.plain(hostile, 600);
+        assertThat(safe).doesNotContain("](", "<script", "\n", "@security-team")
+                .contains("\\[click\\]", "&lt;script&gt;", "\\#\\# Heading", "\\`code\\`", "\\|");
+        assertThat(CheckRunReport.plain("x".repeat(700), 600)).hasSize(601);
+    }
 }

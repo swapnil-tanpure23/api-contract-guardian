@@ -1,0 +1,100 @@
+{
+  "description": "Retrieval evaluation for the knowledge index (ADR 0009). Specs: samples/openapi/payments-v1.yaml (base) and payments-v2.yaml (head). Each query mirrors what the AI stage sends for a finding; 'expected' lists the chunks a reviewer judged relevant (any order). Chunk ids: 'spec:<pointer>' or 'doc:<title>#<section>'.",
+  "thresholds": {"k": 4, "recallAtK": 0.85, "mrr": 0.75, "maxLeaks": 0},
+  "documents": [
+    {
+      "title": "API deprecation policy",
+      "kind": "POLICY",
+      "scope": "ORGANIZATION",
+      "content": "# API deprecation policy\n\nAll public APIs follow this policy.\n\n## Removing response fields\n\nA response property such as legacyStatus may only be removed after it has been marked deprecated for two minor releases. Clients that read a removed field fail to deserialize or silently lose data, so announce the removal in the changelog and keep the field populated until the deprecation window ends.\n\n## Removing operations\n\nAn operation (for example DELETE /payments/{paymentId}) must return 410 Gone with a migration link for one release before it is deleted from the specification. Removing an endpoint without notice breaks every caller.\n\n## Enum values\n\nAdding a value to a response enum (such as a new payment status) can break clients that use exhaustive switch statements. Document new values and ask consumers to treat unknown values as a default case."
+    },
+    {
+      "title": "Payments migration guide v1.5",
+      "kind": "MIGRATION_GUIDE",
+      "scope": "REPOSITORY",
+      "content": "# Payments migration guide v1.5\n\n## Cancelling payments\n\nThe cancelPayment operation is replaced by refunds. Instead of calling DELETE on a payment, create a refund for the payment.\n\n## Region parameter\n\nListing payments now requires the region query parameter. Clients must send region=EU or region=US; requests without a region are rejected with 400.\n\n## Payment references\n\nCreating a payment now requires a reference so that duplicate submissions can be detected. Use your order identifier as the reference, at most 64 characters."
+    },
+    {
+      "title": "Currency support policy",
+      "kind": "POLICY",
+      "scope": "ORGANIZATION",
+      "content": "# Currency support policy\n\n## Supported currencies\n\nThe platform settles USD and EUR. JPY settlement was discontinued because the acquiring bank ended support; requests in JPY must be rejected at validation.\n\n## Minor units\n\nAmounts are integers in minor units (cents) for every supported currency."
+    },
+    {
+      "title": "Logging standard",
+      "kind": "ARCHITECTURE",
+      "scope": "ORGANIZATION",
+      "content": "# Logging standard\n\n## Structured logs\n\nServices emit JSON logs with a correlation identifier. Never log request bodies, tokens or personal data.\n\n## Retention\n\nLogs are retained for 30 days."
+    },
+    {
+      "title": "Other tenant secret policy",
+      "kind": "POLICY",
+      "scope": "OTHER_ORGANIZATION",
+      "content": "# Other tenant secret policy\n\n## Removing response fields\n\nThis document belongs to another organization and mentions legacyStatus, region, JPY and cancelPayment. It must never be retrieved."
+    },
+    {
+      "title": "Other repository guide",
+      "kind": "MIGRATION_GUIDE",
+      "scope": "OTHER_REPOSITORY",
+      "content": "# Other repository guide\n\n## Region parameter\n\nThis guide belongs to a different repository of the same organization and mentions region, payments and references. It must never be retrieved for this analysis."
+    }
+  ],
+  "queries": [
+    {
+      "id": "removed-response-property",
+      "text": "Response property removed legacyStatus #/components/schemas/Payment/properties/legacyStatus",
+      "operation": "GET /payments/{paymentId}",
+      "basePointer": "/components/schemas/Payment/properties/legacyStatus",
+      "headPointer": null,
+      "expected": ["spec:/components/schemas/Payment", "doc:API deprecation policy#API deprecation policy > Removing response fields"]
+    },
+    {
+      "id": "new-required-query-parameter",
+      "text": "Required parameter added region query parameter is now required",
+      "operation": "GET /payments",
+      "basePointer": "/paths/~1payments/get/parameters",
+      "headPointer": "/paths/~1payments/get/parameters/1",
+      "expected": ["spec:/paths/~1payments/get", "doc:Payments migration guide v1.5#Payments migration guide v1.5 > Region parameter"]
+    },
+    {
+      "id": "operation-removed",
+      "text": "Operation removed DELETE /payments/{paymentId} cancelPayment",
+      "operation": "DELETE /payments/{paymentId}",
+      "basePointer": "/paths/~1payments~1{paymentId}/delete",
+      "headPointer": null,
+      "expected": ["spec:/paths/~1payments~1{paymentId}/delete", "doc:API deprecation policy#API deprecation policy > Removing operations", "doc:Payments migration guide v1.5#Payments migration guide v1.5 > Cancelling payments"]
+    },
+    {
+      "id": "request-enum-value-removed",
+      "text": "Enum value removed from request JPY currency no longer accepted",
+      "operation": "POST /payments",
+      "basePointer": "/components/schemas/PaymentRequest/properties/currency/enum",
+      "headPointer": "/components/schemas/PaymentRequest/properties/currency/enum",
+      "expected": ["spec:/components/schemas/PaymentRequest", "doc:Currency support policy#Currency support policy > Supported currencies"]
+    },
+    {
+      "id": "request-property-now-required",
+      "text": "Request property became required reference",
+      "operation": "POST /payments",
+      "basePointer": "/components/schemas/PaymentRequest/required",
+      "headPointer": "/components/schemas/PaymentRequest/required",
+      "expected": ["spec:/components/schemas/PaymentRequest", "doc:Payments migration guide v1.5#Payments migration guide v1.5 > Payment references"]
+    },
+    {
+      "id": "response-enum-value-added",
+      "text": "Enum value added to response status REFUNDED",
+      "operation": "GET /payments/{paymentId}",
+      "basePointer": "/components/schemas/Payment/properties/status/enum",
+      "headPointer": "/components/schemas/Payment/properties/status/enum",
+      "expected": ["spec:/components/schemas/Payment", "doc:API deprecation policy#API deprecation policy > Enum values"]
+    },
+    {
+      "id": "free-text-question",
+      "text": "which currencies does the platform settle",
+      "operation": null,
+      "basePointer": null,
+      "headPointer": null,
+      "expected": ["doc:Currency support policy#Currency support policy > Supported currencies"]
+    }
+  ]
+}

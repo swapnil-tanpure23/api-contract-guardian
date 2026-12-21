@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     ai_provider: Literal["none", "openai"] = "none"
     ai_api_key: SecretStr | None = None
     ai_model: str | None = None
+    # Embeddings are optional: the backend's built-in hashing embedder is used when this is unset.
+    ai_embedding_model: str | None = None
+    # Shared secret the backend sends as X-Internal-Token. Required on every /v1 call when set.
+    ai_service_token: SecretStr | None = None
     ai_base_url: str = "https://api.openai.com/v1"
     ai_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     ai_max_retries: int = Field(default=1, ge=0, le=3)
@@ -23,6 +27,10 @@ class Settings(BaseSettings):
     def _provider_requirements(self) -> "Settings":
         if self.ai_provider == "openai" and (self.ai_api_key is None or not self.ai_model):
             raise ValueError("AI_PROVIDER=openai requires AI_API_KEY and AI_MODEL")
+        if self.ai_embedding_model and self.ai_api_key is None:
+            raise ValueError("AI_EMBEDDING_MODEL requires AI_API_KEY")
+        if self.app_env not in ("local", "test") and self.ai_service_token is None:
+            raise ValueError("AI_SERVICE_TOKEN is required outside local/test (APP_ENV)")
         return self
 
 

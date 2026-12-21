@@ -17,6 +17,10 @@ import type {
   Repository,
   Role,
   Session,
+  AiStatus,
+  Explanations,
+  KnowledgeDocument,
+  KnowledgeDocumentKind,
 } from './types';
 
 /**
@@ -158,6 +162,24 @@ export const api = {
     call<SpecImport>('POST', `/api/v1/consumers/${encodeURIComponent(consumerId)}/spec-imports`, body),
   listSpecImports: (consumerId: string, signal?: AbortSignal) =>
     request<SpecImport[]>(`/api/v1/consumers/${encodeURIComponent(consumerId)}/spec-imports`, signal),
+
+  getExplanations: (analysisId: string, signal?: AbortSignal) =>
+    request<Explanations>(`/api/v1/analyses/${encodeURIComponent(analysisId)}/explanations`, signal),
+  requestExplanations: (analysisId: string) =>
+    call<{ aiStatus: AiStatus }>('POST', `/api/v1/analyses/${encodeURIComponent(analysisId)}/explanations`),
+
+  listKnowledgeDocuments: (signal?: AbortSignal) =>
+    request<KnowledgeDocument[]>('/api/v1/knowledge/documents', signal),
+  createKnowledgeDocument: (body: {
+    kind: KnowledgeDocumentKind;
+    title: string;
+    content: string;
+    repositoryId?: string;
+  }) => call<KnowledgeDocument>('POST', '/api/v1/knowledge/documents', body),
+  deleteKnowledgeDocument: (id: string) =>
+    call<void>('DELETE', `/api/v1/knowledge/documents/${encodeURIComponent(id)}`),
+  reindexKnowledge: () =>
+    call<{ deletedChunks: number; documents: number; documentChunks: number }>('POST', '/api/v1/knowledge/reindex'),
 
   listAuditEvents: (page: number, signal?: AbortSignal) =>
     request<Page<AuditEvent>>(`/api/v1/audit-events?page=${page}&size=50`, signal),

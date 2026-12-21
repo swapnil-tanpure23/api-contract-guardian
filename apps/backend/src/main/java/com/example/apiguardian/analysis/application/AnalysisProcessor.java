@@ -106,6 +106,7 @@ public class AnalysisProcessor {
                 summary.get(Compatibility.INFORMATIONAL).intValue(),
                 summary.get(Compatibility.UNKNOWN).intValue());
         events.publishEvent(new AnalysisStateChanged(analysis.getId(), analysis.getOrganizationId(), analysis.getStatus().name()));
+        events.publishEvent(new AnalysisFindingsReady(analysis.getId(), analysis.getOrganizationId()));
     }
 
     private Loaded load(AnalysisEntity analysis, UUID snapshotId) {

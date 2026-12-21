@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertySource;
 
 /** Base class: full application context against a real PostgreSQL. */
@@ -25,6 +26,7 @@ import org.springframework.test.context.DynamicPropertySource;
         "guardian.github.webhook-secret=" + IntegrationTest.WEBHOOK_SECRET
 })
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
 @Import(IntegrationTest.TestGitHub.class)
 public abstract class IntegrationTest {
 

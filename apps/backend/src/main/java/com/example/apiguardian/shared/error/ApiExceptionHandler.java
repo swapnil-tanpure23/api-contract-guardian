@@ -44,6 +44,26 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", e.getMessage());
     }
 
+    /** A uniqueness race lost to a concurrent request: a conflict, not a server error. Constraint names stay internal. */
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    ProblemDetail dataConflict(org.springframework.dao.DataIntegrityViolationException e) {
+        log.warn("Data integrity violation: {}", e.getMostSpecificCause().getMessage());
+        return problem(HttpStatus.CONFLICT, "CONFLICT", "The request conflicts with existing data");
+    }
+
+    @ExceptionHandler(ForbiddenException.class)
+    ProblemDetail forbidden(ForbiddenException e) {
+        return problem(HttpStatus.FORBIDDEN, e.code(), e.getMessage());
+    }
+
+    /** A GitHub call made during the request failed; nothing about GitHub's response is echoed. */
+    @ExceptionHandler(com.example.apiguardian.integration.github.application.GitHubApiException.class)
+    ProblemDetail github(com.example.apiguardian.integration.github.application.GitHubApiException e) {
+        log.warn("GitHub call failed during request: {} {}", e.code(), e.getMessage());
+        return problem(e.permanent() ? HttpStatus.BAD_GATEWAY : HttpStatus.SERVICE_UNAVAILABLE, e.code(),
+                "GitHub request failed; try again later");
+    }
+
     @ExceptionHandler(SpecificationValidationException.class)
     ProblemDetail invalidSpecification(SpecificationValidationException e) {
         ProblemDetail problem = problem(HttpStatus.UNPROCESSABLE_ENTITY, "SPEC_INVALID",

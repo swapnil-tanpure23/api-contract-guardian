@@ -114,3 +114,44 @@ export interface Problem {
   code?: string;
   correlationId?: string;
 }
+
+export type Role = 'VIEWER' | 'MEMBER' | 'ADMIN';
+
+export interface Membership {
+  organizationId: string;
+  name: string;
+  role: Role;
+}
+
+/** GET /api/v1/auth/session: who is signed in and how sign-in works on this server. */
+export interface Session {
+  authenticated: boolean;
+  user?: { id: string; login: string; displayName?: string; avatarUrl?: string };
+  memberships: Membership[];
+  githubSignIn: boolean;
+  signInUrl?: string;
+  devTenantHeader: boolean;
+  allowOrganizationCreation: boolean;
+}
+
+export interface Member {
+  userId: string;
+  login: string;
+  displayName?: string;
+  avatarUrl?: string;
+  role: Role;
+  memberSince: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  actorType: 'USER' | 'DEV' | 'SYSTEM';
+  actorLabel: string;
+  action: string;
+  targetType?: string;
+  targetId?: string;
+  outcome: 'SUCCESS' | 'DENIED' | 'FAILURE';
+  details: Record<string, unknown>;
+  correlationId?: string;
+  createdAt: string;
+}

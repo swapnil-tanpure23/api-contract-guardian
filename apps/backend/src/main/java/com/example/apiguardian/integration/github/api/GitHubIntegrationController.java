@@ -1,5 +1,9 @@
 package com.example.apiguardian.integration.github.api;
 
+import com.example.apiguardian.audit.application.AuditLog;
+import com.example.apiguardian.shared.tenant.RequireRole;
+import com.example.apiguardian.shared.tenant.Role;
+import java.util.Map;
 import com.example.apiguardian.integration.github.infrastructure.PullRequestCheckStore;
 import com.example.apiguardian.integration.github.infrastructure.WebhookDeliveryStore;
 import com.example.apiguardian.shared.error.ConflictException;
@@ -54,9 +58,12 @@ public class GitHubIntegrationController {
     private final WebhookDeliveryStore deliveries;
     private final PullRequestCheckStore checks;
 
-    public GitHubIntegrationController(WebhookDeliveryStore deliveries, PullRequestCheckStore checks) {
+    private final AuditLog audit;
+
+    public GitHubIntegrationController(WebhookDeliveryStore deliveries, PullRequestCheckStore checks, AuditLog audit) {
         this.deliveries = deliveries;
         this.checks = checks;
+        this.audit = audit;
     }
 
     @GetMapping("/deliveries")
@@ -71,10 +78,12 @@ public class GitHubIntegrationController {
     }
 
     @PostMapping("/deliveries/{id}/redeliver")
+    @RequireRole(Role.ADMIN)
     public ResponseEntity<Void> redeliver(TenantId tenant, @PathVariable UUID id) {
         if (!deliveries.requeueFailed(tenant.value(), id)) {
             throw new ConflictException("DELIVERY_NOT_FAILED", "Only FAILED deliveries of this organization can be redelivered");
         }
+        audit.success(tenant, "webhook.redelivered", "webhook_delivery", id, Map.of());
         return ResponseEntity.accepted().build();
     }
 
@@ -91,10 +100,12 @@ public class GitHubIntegrationController {
     }
 
     @PostMapping("/checks/{id}/republish")
+    @RequireRole(Role.ADMIN)
     public ResponseEntity<Void> republish(TenantId tenant, @PathVariable UUID id) {
         if (!checks.republish(tenant.value(), id)) {
             throw new com.example.apiguardian.shared.error.NotFoundException("PullRequestCheck", id);
         }
+        audit.success(tenant, "check.republished", "pull_request_check", id, Map.of());
         return ResponseEntity.accepted().build();
     }
 

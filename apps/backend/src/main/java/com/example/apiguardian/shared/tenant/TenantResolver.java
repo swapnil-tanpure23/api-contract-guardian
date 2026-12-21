@@ -1,56 +1,20 @@
 package com.example.apiguardian.shared.tenant;
 
-import com.example.apiguardian.organization.infrastructure.OrganizationJpaRepository;
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.Optional;
-import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 
 /**
- * Resolves the tenant for a request.
- *
- * <p><strong>LOCAL DEVELOPMENT STUB:</strong> when {@code guardian.security.dev-tenant-header-enabled}
- * is true, the {@code X-Organization-Id} header is trusted. This is only enabled by the
- * {@code local} profile and in tests. With the flag off (the default) every tenant-scoped request
- * is rejected with 401 until real authentication (OIDC / GitHub App installation identity) is
- * implemented — see docs/adr/0004-tenant-resolution-dev-stub.md.
+ * Resolves which organization a request acts for and checks the caller's role in it.
+ * Implemented by the identity module: see docs/adr/0007-authentication-and-authorization.md.
  */
-@Component
-public class TenantResolver {
+public interface TenantResolver {
 
-    public static final String DEV_HEADER = "X-Organization-Id";
+    /** Header naming the organization; checked against the caller's memberships. */
+    String ORGANIZATION_HEADER = "X-Organization-Id";
 
-    private final boolean devHeaderEnabled;
-    private final OrganizationJpaRepository organizations;
-
-    public TenantResolver(@Value("${guardian.security.dev-tenant-header-enabled:false}") boolean devHeaderEnabled,
-                          OrganizationJpaRepository organizations) {
-        this.devHeaderEnabled = devHeaderEnabled;
-        this.organizations = organizations;
-    }
-
-    public TenantId resolve(HttpServletRequest request) {
-        if (!devHeaderEnabled) {
-            throw new UnauthenticatedException("Authentication is required");
-        }
-        String header = request.getHeader(DEV_HEADER);
-        UUID id = parse(header).orElseThrow(() ->
-                new UnauthenticatedException("Missing or invalid " + DEV_HEADER + " header"));
-        if (!organizations.existsById(id)) {
-            throw new UnauthenticatedException("Unknown organization");
-        }
-        return new TenantId(id);
-    }
-
-    private static Optional<UUID> parse(String value) {
-        if (value == null || value.isBlank()) {
-            return Optional.empty();
-        }
-        try {
-            return Optional.of(UUID.fromString(value.strip()));
-        } catch (IllegalArgumentException e) {
-            return Optional.empty();
-        }
-    }
+    /**
+     * @throws UnauthenticatedException when the caller is not signed in
+     * @throws com.example.apiguardian.shared.error.ForbiddenException when the caller is not a member
+     *         of the organization or lacks {@code required}
+     */
+    TenantAccess resolve(HttpServletRequest request, Role required);
 }

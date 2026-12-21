@@ -95,12 +95,16 @@ def main():
                                             pathlib.Path(args.head_file))
     print(f"git repository  {repo_dir}\n  base {base[:7]} (main)  head {head[:7]} (feature/payments-v2)")
 
-    status, repo = call(args.api, "POST", "/api/v1/repositories", {
+    status, repo_or_problem = call(args.api, "POST", "/api/v1/repositories", {
         "provider": "github", "owner": OWNER, "name": NAME, "defaultBranch": "main",
         "externalRepositoryId": str(REPOSITORY_ID), "installationId": str(INSTALLATION_ID)}, ok=(201, 409))
+    repo = repo_or_problem
     if status == 409:
         repos = call(args.api, "GET", "/api/v1/repositories?size=200")[1]["items"]
-        repo = next(r for r in repos if r["fullName"] == f"{OWNER}/{NAME}")
+        repo = next((r for r in repos if r["fullName"] == f"{OWNER}/{NAME}"), None)
+        if repo is None:
+            sys.exit(f"GitHub repository {REPOSITORY_ID} is already connected to another organization "
+                     f"({repo_or_problem.get('code', 'CONFLICT')}); use a fresh database or another --api.")
     status, _ = call(args.api, "POST", f"/api/v1/repositories/{repo['id']}/specifications",
                      {"specPath": SPEC_PATH}, ok=(201, 409))
     print(f"registered      {OWNER}/{NAME} -> {SPEC_PATH}")

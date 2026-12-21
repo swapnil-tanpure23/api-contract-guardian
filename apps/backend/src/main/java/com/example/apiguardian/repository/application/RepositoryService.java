@@ -32,7 +32,13 @@ public class RepositoryService {
             throw new ConflictException("REPOSITORY_EXISTS",
                     "Repository " + command.owner() + "/" + command.name() + " is already registered");
         }
-        return repositories.save(new CodeRepositoryEntity(tenant.value(), provider, command.externalRepositoryId(),
+        if (command.externalRepositoryId() != null
+                && repositories.findByProviderAndExternalRepositoryId(provider, command.externalRepositoryId()).isPresent()) {
+            // A GitHub repository routes its webhooks to exactly one organization. Which one is not revealed.
+            throw new ConflictException("REPOSITORY_ALREADY_CONNECTED",
+                    "This GitHub repository is already connected to an organization");
+        }
+        return repositories.saveAndFlush(new CodeRepositoryEntity(tenant.value(), provider, command.externalRepositoryId(),
                 command.owner(), command.name(), command.defaultBranch(), command.installationId()));
     }
 

@@ -1,11 +1,31 @@
-import type { Analysis, Compatibility, Finding, Page, Problem, PullRequestCheck, Repository } from './types';
+import type {
+  Analysis,
+  AuditEvent,
+  Compatibility,
+  Finding,
+  Member,
+  Membership,
+  Page,
+  Problem,
+  PullRequestCheck,
+  Repository,
+  Role,
+  Session,
+} from './types';
 
 /**
- * LOCAL DEVELOPMENT STUB: the backend's `local` profile trusts this header as the tenant.
- * Replace with real authentication (session cookie / OIDC) before any shared deployment.
- * No secret is stored in the browser.
+ * LOCAL DEVELOPMENT STUB: without sign-in, the backend's `local` profile trusts this header as
+ * the tenant. Ignored by the backend for signed-in users, whose organization header is checked
+ * against their memberships. No secret is stored in the browser: the session is an httpOnly cookie.
  */
-const DEV_ORGANIZATION_ID = import.meta.env.VITE_DEV_ORGANIZATION_ID as string | undefined;
+export const DEV_ORGANIZATION_ID = import.meta.env.VITE_DEV_ORGANIZATION_ID as string | undefined;
+
+let organizationId: string | undefined = DEV_ORGANIZATION_ID;
+
+/** The organization every request acts for (sent as X-Organization-Id). */
+export function setOrganization(id: string | undefined) {
+  organizationId = id ?? DEV_ORGANIZATION_ID;
+}
 
 export class ApiError extends Error {
   readonly problem: Problem;
@@ -16,14 +36,35 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
+/** The CSRF token the backend sets as a readable cookie; echoed on changes (double submit). */
+function csrfToken(): string | undefined {
+  const match = document.cookie.split('; ').find((c) => c.startsWith('XSRF-TOKEN='));
+  return match ? decodeURIComponent(match.slice('XSRF-TOKEN='.length)) : undefined;
+}
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+async function call<T>(method: Method, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (DEV_ORGANIZATION_ID) {
-    headers['X-Organization-Id'] = DEV_ORGANIZATION_ID;
+  if (organizationId) {
+    headers['X-Organization-Id'] = organizationId;
+  }
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (method !== 'GET') {
+    const token = csrfToken();
+    if (token) headers['X-XSRF-TOKEN'] = token;
   }
   let response: Response;
   try {
-    response = await fetch(path, { headers, signal });
+    response = await fetch(path, {
+      method,
+      headers,
+      signal,
+      credentials: 'same-origin',
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
     throw new ApiError({ status: 0, title: 'Network error', detail: 'The API server could not be reached.' });
@@ -37,8 +78,12 @@ async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
     }
     throw new ApiError(problem);
   }
-  return (await response.json()) as T;
+  if (response.status === 204) return undefined as T;
+  const text = await response.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
+
+const request = <T,>(path: string, signal?: AbortSignal) => call<T>('GET', path, undefined, signal);
 
 export const api = {
   listAnalyses: (page: number, signal?: AbortSignal) =>
@@ -60,4 +105,17 @@ export const api = {
     ),
 
   listRepositories: (signal?: AbortSignal) => request<Page<Repository>>('/api/v1/repositories?size=200', signal),
+
+  session: (signal?: AbortSignal) => request<Session>('/api/v1/auth/session', signal),
+  signOut: () => call<void>('POST', '/api/v1/auth/logout'),
+  createOrganization: (name: string) => call<Membership & { id: string }>('POST', '/api/v1/organizations', { name }),
+
+  listMembers: (signal?: AbortSignal) => request<Member[]>('/api/v1/members', signal),
+  addMember: (login: string, role: Role) => call<Member>('POST', '/api/v1/members', { login, role }),
+  changeRole: (userId: string, role: Role) =>
+    call<Member>('PATCH', `/api/v1/members/${encodeURIComponent(userId)}`, { role }),
+  removeMember: (userId: string) => call<void>('DELETE', `/api/v1/members/${encodeURIComponent(userId)}`),
+
+  listAuditEvents: (page: number, signal?: AbortSignal) =>
+    request<Page<AuditEvent>>(`/api/v1/audit-events?page=${page}&size=50`, signal),
 };

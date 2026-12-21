@@ -125,3 +125,19 @@ button:disabled { cursor: default; opacity: 0.5; }
 .checks ul { list-style: none; padding: 0; margin: 0 0 16px; }
 .check { padding: 10px 12px; border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); margin-bottom: 8px; }
 .check .banner { margin: 8px 0 0; }
+
+/* Sign-in, navigation, account */
+.topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.nav { display: flex; gap: 4px; flex: 1; }
+.nav a { padding: 8px 10px; border-radius: var(--radius); color: var(--muted); text-decoration: none; min-height: 40px; display: inline-flex; align-items: center; }
+.nav a.active { color: var(--text); background: var(--gray-bg); font-weight: 600; }
+.account { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+main.narrow { max-width: 560px; }
+.stack { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin: 16px 0; }
+.inline-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
+.inline-form p { flex-basis: 100%; margin: 0; }
+input, select { font: inherit; padding: 8px 10px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); min-height: 40px; }
+.button { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px; border-radius: var(--radius); border: 1px solid var(--border); text-decoration: none; }
+.primary { background: var(--text); color: var(--surface); border-color: var(--text); font-weight: 600; }
+.pager { display: flex; align-items: center; gap: 12px; margin: 16px 0; }

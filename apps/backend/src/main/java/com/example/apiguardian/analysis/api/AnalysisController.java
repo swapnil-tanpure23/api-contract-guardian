@@ -1,5 +1,6 @@
 package com.example.apiguardian.analysis.api;
 
+import com.example.apiguardian.audit.application.AuditLog;
 import com.example.apiguardian.analysis.application.AnalysisService;
 import com.example.apiguardian.analysis.domain.Compatibility;
 import com.example.apiguardian.analysis.infrastructure.AnalysisEntity;
@@ -72,8 +73,11 @@ public class AnalysisController {
 
     private final AnalysisService service;
 
-    public AnalysisController(AnalysisService service) {
+    private final AuditLog audit;
+
+    public AnalysisController(AnalysisService service, AuditLog audit) {
         this.service = service;
+        this.audit = audit;
     }
 
     /** Asynchronous: returns 202 with the resource URL; replays return the existing analysis. */
@@ -87,6 +91,8 @@ public class AnalysisController {
         AnalysisService.Requested requested = service.request(tenant, new AnalysisService.RequestAnalysis(
                 body.specificationId(), body.baseSnapshotId(), body.headSnapshotId(), body.pullRequestNumber()), idempotencyKey);
         URI location = URI.create("/api/v1/analyses/" + requested.analysis().getId());
+        audit.success(tenant, "analysis.requested", "analysis", requested.analysis().getId(),
+                Map.of("specificationId", body.specificationId().toString()));
         return ResponseEntity.accepted().location(location).body(AnalysisResponse.from(requested.analysis()));
     }
 
@@ -117,7 +123,9 @@ public class AnalysisController {
 
     @PostMapping("/{analysisId}/reprocess")
     public ResponseEntity<AnalysisResponse> reprocess(TenantId tenant, @PathVariable UUID analysisId) {
-        return ResponseEntity.accepted().body(AnalysisResponse.from(service.reprocess(tenant, analysisId)));
+        AnalysisResponse response = AnalysisResponse.from(service.reprocess(tenant, analysisId));
+        audit.success(tenant, "analysis.reprocessed", "analysis", analysisId, Map.of());
+        return ResponseEntity.accepted().body(response);
     }
 
 }

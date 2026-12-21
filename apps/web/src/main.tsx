@@ -10,6 +10,8 @@ import { AnalysesPage } from './pages/AnalysesPage';
 import { AnalysisDetailPage } from './pages/AnalysisDetailPage';
 import { AuditPage } from './pages/AuditPage';
 import { MembersPage } from './pages/MembersPage';
+import { ConsumersPage } from './consumers/ConsumersPage';
+import { ConsumerDetailPage } from './consumers/ConsumerDetailPage';
 import './styles.css';
 
 const queryClient = new QueryClient({
@@ -48,6 +50,7 @@ function Shell() {
           <NavLink to="/" end>
             Analyses
           </NavLink>
+          <NavLink to="/consumers">Consumers</NavLink>
           {!devMode && <NavLink to="/members">Members</NavLink>}
           {admin && <NavLink to="/audit">Audit log</NavLink>}
         </nav>
@@ -57,6 +60,8 @@ function Shell() {
         <Routes>
           <Route path="/" element={<AnalysesPage />} />
           <Route path="/analyses/:analysisId" element={<AnalysisDetailPage />} />
+          <Route path="/consumers" element={<ConsumersPage />} />
+          <Route path="/consumers/:consumerId" element={<ConsumerDetailPage />} />
           <Route path="/members" element={<MembersPage />} />
           <Route path="/audit" element={<AuditPage />} />
           <Route path="*" element={<main><h1>Page not found</h1><Link to="/">Go to analyses</Link></main>} />

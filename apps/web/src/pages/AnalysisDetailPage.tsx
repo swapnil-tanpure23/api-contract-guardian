@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import { COMPATIBILITY_ORDER, type Analysis, type Compatibility } from '../api/types';
 import { FindingsList } from '../components/FindingsList';
 import { CommitRef } from '../components/CommitRef';
+import { ConsumerImpact } from '../components/ConsumerImpact';
 import { PullRequestChecks } from '../components/PullRequestChecks';
 import { EmptyState, ErrorState, Loading } from '../components/States';
 import { StatusBadge, compatibilityLabel } from '../components/StatusBadge';
@@ -96,6 +97,9 @@ export function AnalysisDetailPage() {
         </div>
       )}
 
+      {finished(a) && <ConsumerImpact analysisId={a.analysisId} />}
+
+      {finished(a) && <h2>Findings</h2>}
       {finished(a) && findings.isPending && <Loading label="Loading findings" />}
       {findings.isError && <ErrorState error={findings.error} onRetry={() => findings.refetch()} />}
       {findings.isSuccess && findings.data.items.length === 0 && (

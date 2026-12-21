@@ -147,6 +147,13 @@ startup refuses that mode under any other profile.
 | GET | `/api/v1/analyses[/{id}]` | list / status + summary |
 | GET | `/api/v1/analyses/{id}/findings?compatibility=BREAKING` | paged findings |
 | POST | `/api/v1/analyses/{id}/reprocess` | re-queue a FAILED analysis |
+| GET | `/api/v1/analyses/{id}/impact` | affected consumers with evidence; unknown impact marked unknown ([ADR 0008](docs/adr/0008-consumer-impact-analysis.md)) |
+| POST/GET | `/api/v1/consumers` | register / list consumers |
+| GET/PATCH/DELETE | `/api/v1/consumers/{id}` | read / update / delete (with its dependencies) |
+| GET/POST | `/api/v1/consumers/{id}/dependencies` | list / register a confirmed dependency (`scope` API, OPERATION or SCHEMA, `evidenceReference` required) |
+| DELETE | `/api/v1/consumers/{id}/dependencies/{dependencyId}` | remove |
+| POST/GET | `/api/v1/consumers/{id}/spec-imports` | import the consumer's copy of an API as inferred dependencies / list imports |
+| GET | `/api/v1/specifications/{id}/dependents` | every consumer dependency on one API |
 
 ## Repository layout
 

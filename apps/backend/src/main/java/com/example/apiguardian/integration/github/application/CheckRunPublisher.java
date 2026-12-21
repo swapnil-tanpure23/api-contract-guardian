@@ -4,11 +4,14 @@ import com.example.apiguardian.analysis.infrastructure.AnalysisEntity;
 import com.example.apiguardian.analysis.infrastructure.AnalysisJpaRepository;
 import com.example.apiguardian.analysis.infrastructure.ContractFindingEntity;
 import com.example.apiguardian.analysis.infrastructure.ContractFindingJpaRepository;
+import com.example.apiguardian.dependency.application.ImpactService;
 import com.example.apiguardian.integration.github.application.GitHubClient.RepoRef;
 import com.example.apiguardian.integration.github.domain.CheckRun;
 import com.example.apiguardian.integration.github.domain.CheckRunReport;
 import com.example.apiguardian.integration.github.domain.CheckRunReport.AnalysisView;
 import com.example.apiguardian.integration.github.domain.CheckRunReport.FindingView;
+import com.example.apiguardian.integration.github.domain.CheckRunReport.ImpactView;
+import com.example.apiguardian.shared.tenant.TenantId;
 import com.example.apiguardian.integration.github.infrastructure.PullRequestCheckStore;
 import com.example.apiguardian.integration.github.infrastructure.PullRequestCheckStore.Check;
 import com.example.apiguardian.repository.infrastructure.CodeRepositoryEntity;
@@ -42,6 +45,9 @@ public class CheckRunPublisher {
     private final GitHubProperties properties;
     private final TransactionTemplate readOnly;
     private final MeterRegistry metrics;
+    private final ImpactService impact;
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CheckRunPublisher.class);
 
     private record Snapshot(Check check, CodeRepositoryEntity repo, ApiSpecificationEntity spec, CheckRun run) {
     }
@@ -49,7 +55,7 @@ public class CheckRunPublisher {
     public CheckRunPublisher(PullRequestCheckStore checks, CodeRepositoryJpaRepository repositories,
                              ApiSpecificationJpaRepository specifications, AnalysisJpaRepository analyses,
                              ContractFindingJpaRepository findings, GitHubClient github, GitHubProperties properties,
-                             TransactionTemplate tx, MeterRegistry metrics) {
+                             TransactionTemplate tx, MeterRegistry metrics, ImpactService impact) {
         this.checks = checks;
         this.repositories = repositories;
         this.specifications = specifications;
@@ -60,6 +66,7 @@ public class CheckRunPublisher {
         this.readOnly = new TransactionTemplate(tx.getTransactionManager());
         this.readOnly.setReadOnly(true);
         this.metrics = metrics;
+        this.impact = impact;
     }
 
     public void publish(PullRequestCheckStore.Claimed claimed) {
@@ -94,6 +101,7 @@ public class CheckRunPublisher {
         ApiSpecificationEntity spec = specifications.findById(check.specificationId()).orElseThrow();
         AnalysisView view = null;
         List<FindingView> rows = List.of();
+        ImpactView impactView = null;
         if (check.analysisId() != null) {
             AnalysisEntity a = analyses.findById(check.analysisId()).orElseThrow();
             view = new AnalysisView(a.getStatus().name(), a.getBreakingCount(), a.getPotentiallyBreakingCount(),
@@ -103,13 +111,29 @@ public class CheckRunPublisher {
                 rows = findings.findByAnalysisIdAndOrganizationId(a.getId(), a.getOrganizationId(),
                                 PageRequest.of(0, MAX_FINDINGS, Sort.by("position")))
                         .map(CheckRunPublisher::view).getContent();
+                impactView = impact(a);
             }
         }
         RepoRef ref = new RepoRef(repo.getInstallationId(), repo.getOwner(), repo.getName());
         CheckRun run = CheckRunReport.render(new CheckRunReport.Input(properties.checkName(), spec.getSpecPath(),
                 check.baseSha(), check.headSha(), CheckRunReport.Outcome.valueOf(check.outcome()), check.outcomeDetail(),
-                view, rows, github.blobUrlBase(ref), detailsUrl(check)));
+                view, rows, github.blobUrlBase(ref), detailsUrl(check), impactView));
         return new Snapshot(check, repo, spec, run);
+    }
+
+    /** Consumer impact from the registry; a failure here must not block the check, so it is reported as unknown. */
+    private ImpactView impact(AnalysisEntity a) {
+        try {
+            ImpactService.Impact i = impact.forAnalysis(new TenantId(a.getOrganizationId()), a.getId());
+            return new ImpactView(i.status().name(), i.registeredConsumers(), i.consumers().stream()
+                    .map(c -> new CheckRunReport.ConsumerImpactView(c.consumer().name(),
+                            c.consumer().serviceIdentifier(), c.confidence().name(), c.matchedFindings(),
+                            c.breakingFindings()))
+                    .toList(), i.transitive().size(), i.findingsWithoutKnownConsumers().size());
+        } catch (RuntimeException e) {
+            log.warn("Consumer impact for analysis {} could not be computed", a.getId(), e);
+            return null;
+        }
     }
 
     private String detailsUrl(Check check) {

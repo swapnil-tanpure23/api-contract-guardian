@@ -91,6 +91,30 @@ public class SpecificationService {
         }
     }
 
+    /** A provider contract as last uploaded: its newest snapshot, integrity-checked and parsed. */
+    public record LatestContract(SpecificationSnapshotEntity snapshot,
+                                 com.example.apiguardian.specification.domain.NormalizedContract contract) {
+    }
+
+    /**
+     * The newest snapshot of a specification, parsed. Empty when there is none, or when it cannot
+     * be read or parsed (callers then treat the provider's current contract as unknown).
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<LatestContract> latestContract(TenantId tenant, UUID specificationId) {
+        return listSnapshots(tenant, specificationId).stream().findFirst().flatMap(snapshot ->
+                artifactStore.get(snapshot.getStorageUri())
+                        .filter(bytes -> sha256(bytes).equals(snapshot.getContentHash()))
+                        .flatMap(bytes -> {
+                            try {
+                                return java.util.Optional.of(new LatestContract(snapshot,
+                                        parser.parse(new String(bytes, StandardCharsets.UTF_8)).contract()));
+                            } catch (RuntimeException e) {
+                                return java.util.Optional.empty();
+                            }
+                        }));
+    }
+
     @Transactional(readOnly = true)
     public List<SpecificationSnapshotEntity> listSnapshots(TenantId tenant, UUID specificationId) {
         get(tenant, specificationId);

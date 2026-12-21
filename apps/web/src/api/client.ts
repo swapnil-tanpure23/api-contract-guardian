@@ -2,6 +2,12 @@ import type {
   Analysis,
   AuditEvent,
   Compatibility,
+  Consumer,
+  Dependency,
+  DependencyScope,
+  Impact,
+  SpecImport,
+  Specification,
   Finding,
   Member,
   Membership,
@@ -115,6 +121,43 @@ export const api = {
   changeRole: (userId: string, role: Role) =>
     call<Member>('PATCH', `/api/v1/members/${encodeURIComponent(userId)}`, { role }),
   removeMember: (userId: string) => call<void>('DELETE', `/api/v1/members/${encodeURIComponent(userId)}`),
+
+  getImpact: (analysisId: string, signal?: AbortSignal) =>
+    request<Impact>(`/api/v1/analyses/${encodeURIComponent(analysisId)}/impact`, signal),
+
+  listSpecifications: (repositoryId: string, signal?: AbortSignal) =>
+    request<Specification[]>(`/api/v1/repositories/${encodeURIComponent(repositoryId)}/specifications`, signal),
+  listDependents: (specificationId: string, signal?: AbortSignal) =>
+    request<Dependency[]>(`/api/v1/specifications/${encodeURIComponent(specificationId)}/dependents`, signal),
+
+  listConsumers: (signal?: AbortSignal) => request<Consumer[]>('/api/v1/consumers', signal),
+  getConsumer: (id: string, signal?: AbortSignal) =>
+    request<Consumer>(`/api/v1/consumers/${encodeURIComponent(id)}`, signal),
+  createConsumer: (body: { name: string; serviceIdentifier: string; repositoryId?: string; description?: string }) =>
+    call<Consumer>('POST', '/api/v1/consumers', body),
+  deleteConsumer: (id: string) => call<void>('DELETE', `/api/v1/consumers/${encodeURIComponent(id)}`),
+  listConsumerDependencies: (id: string, signal?: AbortSignal) =>
+    request<Dependency[]>(`/api/v1/consumers/${encodeURIComponent(id)}/dependencies`, signal),
+  registerDependency: (
+    consumerId: string,
+    body: {
+      providerSpecificationId: string;
+      scope: DependencyScope;
+      operation?: string;
+      schema?: string;
+      evidenceReference: string;
+      revision?: string;
+    },
+  ) => call<Dependency>('POST', `/api/v1/consumers/${encodeURIComponent(consumerId)}/dependencies`, body),
+  removeDependency: (consumerId: string, dependencyId: string) =>
+    call<void>(
+      'DELETE',
+      `/api/v1/consumers/${encodeURIComponent(consumerId)}/dependencies/${encodeURIComponent(dependencyId)}`,
+    ),
+  importConsumerSpec: (consumerId: string, body: { providerSpecificationId: string; content: string; revision?: string }) =>
+    call<SpecImport>('POST', `/api/v1/consumers/${encodeURIComponent(consumerId)}/spec-imports`, body),
+  listSpecImports: (consumerId: string, signal?: AbortSignal) =>
+    request<SpecImport[]>(`/api/v1/consumers/${encodeURIComponent(consumerId)}/spec-imports`, signal),
 
   listAuditEvents: (page: number, signal?: AbortSignal) =>
     request<Page<AuditEvent>>(`/api/v1/audit-events?page=${page}&size=50`, signal),

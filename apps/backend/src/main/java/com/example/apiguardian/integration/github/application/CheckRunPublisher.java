@@ -11,6 +11,8 @@ import com.example.apiguardian.integration.github.domain.CheckRunReport;
 import com.example.apiguardian.integration.github.domain.CheckRunReport.AnalysisView;
 import com.example.apiguardian.integration.github.domain.CheckRunReport.FindingView;
 import com.example.apiguardian.integration.github.domain.CheckRunReport.ImpactView;
+import com.example.apiguardian.explanation.infrastructure.ExplanationQueue;
+import com.example.apiguardian.explanation.infrastructure.ExplanationStore;
 import com.example.apiguardian.shared.tenant.TenantId;
 import com.example.apiguardian.integration.github.infrastructure.PullRequestCheckStore;
 import com.example.apiguardian.integration.github.infrastructure.PullRequestCheckStore.Check;
@@ -20,6 +22,9 @@ import com.example.apiguardian.specification.infrastructure.ApiSpecificationEnti
 import com.example.apiguardian.specification.infrastructure.ApiSpecificationJpaRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -46,6 +51,8 @@ public class CheckRunPublisher {
     private final TransactionTemplate readOnly;
     private final MeterRegistry metrics;
     private final ImpactService impact;
+    private final ExplanationQueue aiQueue;
+    private final ExplanationStore explanations;
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CheckRunPublisher.class);
 
@@ -55,7 +62,8 @@ public class CheckRunPublisher {
     public CheckRunPublisher(PullRequestCheckStore checks, CodeRepositoryJpaRepository repositories,
                              ApiSpecificationJpaRepository specifications, AnalysisJpaRepository analyses,
                              ContractFindingJpaRepository findings, GitHubClient github, GitHubProperties properties,
-                             TransactionTemplate tx, MeterRegistry metrics, ImpactService impact) {
+                             TransactionTemplate tx, MeterRegistry metrics, ImpactService impact,
+                             ExplanationQueue aiQueue, ExplanationStore explanations) {
         this.checks = checks;
         this.repositories = repositories;
         this.specifications = specifications;
@@ -67,6 +75,8 @@ public class CheckRunPublisher {
         this.readOnly.setReadOnly(true);
         this.metrics = metrics;
         this.impact = impact;
+        this.aiQueue = aiQueue;
+        this.explanations = explanations;
     }
 
     public void publish(PullRequestCheckStore.Claimed claimed) {
@@ -102,6 +112,7 @@ public class CheckRunPublisher {
         AnalysisView view = null;
         List<FindingView> rows = List.of();
         ImpactView impactView = null;
+        CheckRunReport.AiView aiView = null;
         if (check.analysisId() != null) {
             AnalysisEntity a = analyses.findById(check.analysisId()).orElseThrow();
             view = new AnalysisView(a.getStatus().name(), a.getBreakingCount(), a.getPotentiallyBreakingCount(),
@@ -112,12 +123,13 @@ public class CheckRunPublisher {
                                 PageRequest.of(0, MAX_FINDINGS, Sort.by("position")))
                         .map(CheckRunPublisher::view).getContent();
                 impactView = impact(a);
+                aiView = ai(a);
             }
         }
         RepoRef ref = new RepoRef(repo.getInstallationId(), repo.getOwner(), repo.getName());
         CheckRun run = CheckRunReport.render(new CheckRunReport.Input(properties.checkName(), spec.getSpecPath(),
                 check.baseSha(), check.headSha(), CheckRunReport.Outcome.valueOf(check.outcome()), check.outcomeDetail(),
-                view, rows, github.blobUrlBase(ref), detailsUrl(check), impactView));
+                view, rows, github.blobUrlBase(ref), detailsUrl(check), impactView, aiView));
         return new Snapshot(check, repo, spec, run);
     }
 
@@ -134,6 +146,48 @@ public class CheckRunPublisher {
             log.warn("Consumer impact for analysis {} could not be computed", a.getId(), e);
             return null;
         }
+    }
+
+    /** AI explanations keyed by root cause; a failure here is reported as "unavailable", never blocks the check. */
+    private CheckRunReport.AiView ai(AnalysisEntity a) {
+        try {
+            String status = aiQueue.state(a.getOrganizationId(), a.getId())
+                    .map(ExplanationQueue.State::status).orElse("NOT_REQUESTED");
+            Map<String, CheckRunReport.ExplanationView> byRoot = new LinkedHashMap<>();
+            if ("COMPLETED".equals(status) || "FALLBACK".equals(status)) {
+                for (ExplanationStore.Row r : explanations.forAnalysis(a.getOrganizationId(), a.getId())) {
+                    byRoot.putIfAbsent(r.rootCauseKey(), new CheckRunReport.ExplanationView(r.summary(),
+                            r.consumerImpact(), r.evidenceStatus(), r.generatedBy(), sources(r.citations())));
+                }
+            }
+            return new CheckRunReport.AiView(status, byRoot);
+        } catch (RuntimeException e) {
+            log.warn("AI explanations for analysis {} could not be read", a.getId(), e);
+            return new CheckRunReport.AiView("FAILED", Map.of());
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    static List<String> sources(List<Map<String, Object>> citations) {
+        List<String> out = new ArrayList<>();
+        for (Map<String, Object> c : citations) {
+            if (!"CONTEXT".equals(c.get("kind")) || !(c.get("source") instanceof Map<?, ?> raw)) {
+                continue;
+            }
+            Map<String, Object> s = (Map<String, Object>) raw;
+            String label;
+            if (s.get("documentTitle") != null) {
+                label = s.get("documentTitle") + (s.get("section") != null ? " › " + s.get("section") : "");
+            } else {
+                label = String.valueOf(s.getOrDefault("path", "specification"))
+                        + (s.get("line") != null ? " line " + s.get("line") : "")
+                        + (s.get("pointer") != null ? " " + s.get("pointer") : "");
+            }
+            if (!out.contains(label)) {
+                out.add(label);
+            }
+        }
+        return out;
     }
 
     private String detailsUrl(Check check) {

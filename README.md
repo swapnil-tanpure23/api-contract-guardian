@@ -154,6 +154,11 @@ startup refuses that mode under any other profile.
 | DELETE | `/api/v1/consumers/{id}/dependencies/{dependencyId}` | remove |
 | POST/GET | `/api/v1/consumers/{id}/spec-imports` | import the consumer's copy of an API as inferred dependencies / list imports |
 | GET | `/api/v1/specifications/{id}/dependents` | every consumer dependency on one API |
+| GET/POST | `/api/v1/analyses/{id}/explanations` | grounded AI explanations with citations and evidence status / re-run the AI stage ([ADR 0009](docs/adr/0009-rag-and-grounded-explanations.md)) |
+| GET | `/api/v1/analyses/{id}/knowledge/search?q=` | inspect retrieval for an analysis (structural, keyword and vector ranks) |
+| GET/POST | `/api/v1/knowledge/documents` | list / add a Markdown policy, migration guide or architecture note (adding: ADMIN) |
+| GET/DELETE | `/api/v1/knowledge/documents/{id}` | read / delete (ADMIN) |
+| POST | `/api/v1/knowledge/reindex` | drop and rebuild the organization's knowledge index (ADMIN) |
 
 ## Repository layout
 

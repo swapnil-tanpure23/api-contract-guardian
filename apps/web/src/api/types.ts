@@ -271,3 +271,65 @@ export interface Impact {
   transitive: TransitiveConsumer[];
   findingsWithoutKnownConsumers: ImpactFinding[];
 }
+
+// ---- AI explanations and knowledge (ADR 0009) ----
+
+export type AiStatus = 'NOT_REQUESTED' | 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FALLBACK' | 'FAILED';
+
+export interface CitationSource {
+  repository?: string;
+  commitSha?: string;
+  path?: string;
+  pointer?: string;
+  line?: number;
+  documentTitle?: string;
+  section?: string;
+}
+
+export interface Citation {
+  kind: 'FINDING' | 'CONTEXT';
+  id: string;
+  ruleId?: string;
+  pointer?: string;
+  source?: CitationSource;
+}
+
+export interface Explanation {
+  findingId: string;
+  rootCauseKey: string;
+  summary: string;
+  consumerImpact: string;
+  suggestedTests: string[];
+  /** GROUNDED: cites indexed specification or policy text. INSUFFICIENT: only the finding supports it. */
+  evidenceStatus: 'GROUNDED' | 'INSUFFICIENT';
+  citations: Citation[];
+  /** MODEL: written by the AI model. TEMPLATE: built deterministically from the finding. */
+  generatedBy: 'MODEL' | 'TEMPLATE';
+  createdAt: string;
+}
+
+export interface Explanations {
+  aiStatus: AiStatus;
+  aiEnabled: boolean;
+  attempts: number;
+  provider?: string;
+  model?: string;
+  promptVersion?: string;
+  errorCode?: string;
+  completedAt?: string;
+  explanations: Explanation[];
+}
+
+export type KnowledgeDocumentKind = 'POLICY' | 'MIGRATION_GUIDE' | 'ARCHITECTURE';
+
+export interface KnowledgeDocument {
+  id: string;
+  repositoryId?: string;
+  kind: KnowledgeDocumentKind;
+  title: string;
+  contentSha256: string;
+  length: number;
+  chunkCount: number;
+  createdBy: string;
+  createdAt: string;
+}

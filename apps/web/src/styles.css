@@ -159,3 +159,11 @@ input, select { font: inherit; padding: 8px 10px; border-radius: var(--radius); 
 .panel-form .primary { align-self: flex-start; }
 .panel-form textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; width: 100%; box-sizing: border-box; }
 td code, .check code { overflow-wrap: anywhere; }
+
+/* AI explanations (ADR 0009): visibly separate from deterministic evidence. */
+.explanation { border-left: 3px solid var(--violet); background: var(--gray-bg); border-radius: 0 var(--radius) var(--radius) 0; padding: 10px 12px; margin: 10px 0; overflow-wrap: anywhere; }
+.explanation-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.explanation p { margin: 6px 0; }
+.explanation ul { margin: 4px 0 8px; }
+.evidence-grounded { color: var(--green); background: var(--green-bg); }
+.evidence-insufficient { color: var(--amber); background: var(--amber-bg); }

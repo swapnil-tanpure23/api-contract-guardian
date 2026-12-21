@@ -1,4 +1,4 @@
-import { COMPATIBILITY_ORDER, type Compatibility, type Finding } from '../api/types';
+import { COMPATIBILITY_ORDER, type Compatibility, type Explanation, type Finding } from '../api/types';
 import { FindingCard } from './FindingCard';
 import { compatibilityLabel } from './StatusBadge';
 
@@ -18,7 +18,14 @@ export function groupByRootCause(findings: Finding[]): Finding[][] {
  * Findings grouped by compatibility (most severe first); within a group, one card per root
  * cause, so a single edit to a shared schema is not repeated once per operation.
  */
-export function FindingsList({ findings }: { findings: Finding[] }) {
+export function FindingsList({
+  findings,
+  explanations,
+}: {
+  findings: Finding[];
+  /** Explanations by finding ID; findings sharing a root cause share one. */
+  explanations?: Map<string, Explanation>;
+}) {
   const byCompatibility = new Map<Compatibility, Finding[]>();
   for (const f of findings) {
     const list = byCompatibility.get(f.compatibility) ?? [];
@@ -39,7 +46,14 @@ export function FindingsList({ findings }: { findings: Finding[] }) {
               )}
             </h2>
             {causes.map(([first, ...rest]) =>
-              first ? <FindingCard key={first.id} finding={first} related={[first, ...rest]} /> : null,
+              first ? (
+                <FindingCard
+                  key={first.id}
+                  finding={first}
+                  related={[first, ...rest]}
+                  explanation={explanations?.get(first.id)}
+                />
+              ) : null,
             )}
           </section>
         );

@@ -2,10 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
-import { COMPATIBILITY_ORDER, type Analysis, type Compatibility } from '../api/types';
+import { COMPATIBILITY_ORDER, type Analysis, type Compatibility, type Explanation } from '../api/types';
 import { FindingsList } from '../components/FindingsList';
 import { CommitRef } from '../components/CommitRef';
 import { ConsumerImpact } from '../components/ConsumerImpact';
+import { ExplanationStatus } from '../components/Explanation';
+import { hasRole, useAccess } from '../auth/AuthContext';
 import { PullRequestChecks } from '../components/PullRequestChecks';
 import { EmptyState, ErrorState, Loading } from '../components/States';
 import { StatusBadge, compatibilityLabel } from '../components/StatusBadge';
@@ -27,6 +29,15 @@ export function AnalysisDetailPage() {
     queryFn: ({ signal }) => api.listFindings(analysisId, filter, 0, signal),
     enabled: finished(analysis.data),
   });
+
+  const explanations = useQuery({
+    queryKey: ['explanations', analysisId],
+    queryFn: ({ signal }) => api.getExplanations(analysisId, signal),
+    enabled: finished(analysis.data),
+    refetchInterval: (q) => (q.state.data?.aiStatus === 'PENDING' || q.state.data?.aiStatus === 'RUNNING' ? 3000 : false),
+  });
+  const { role } = useAccess();
+  const byFinding = new Map<string, Explanation>((explanations.data?.explanations ?? []).map((e) => [e.findingId, e]));
 
   const toggle = (c: Compatibility) =>
     setFilter((current) => (current.includes(c) ? current.filter((x) => x !== c) : [...current, c]));
@@ -66,7 +77,7 @@ export function AnalysisDetailPage() {
       )}
       {a.status === 'PARTIALLY_COMPLETED' && (
         <div className="banner banner-warn" role="status">
-          Deterministic findings are complete, but an optional stage (AI explanation or tests) did not finish.
+          Deterministic findings are complete, but an optional stage did not finish.
         </div>
       )}
       {(a.status === 'QUEUED' || a.status === 'RUNNING') && (
@@ -99,6 +110,10 @@ export function AnalysisDetailPage() {
 
       {finished(a) && <ConsumerImpact analysisId={a.analysisId} />}
 
+      {finished(a) && explanations.isSuccess && (
+        <ExplanationStatus analysisId={a.analysisId} data={explanations.data} canRequest={hasRole(role, 'MEMBER')} />
+      )}
+
       {finished(a) && <h2>Findings</h2>}
       {finished(a) && findings.isPending && <Loading label="Loading findings" />}
       {findings.isError && <ErrorState error={findings.error} onRetry={() => findings.refetch()} />}
@@ -107,7 +122,7 @@ export function AnalysisDetailPage() {
           {!filter.length && <p>The base and head contracts are semantically identical.</p>}
         </EmptyState>
       )}
-      {findings.isSuccess && findings.data.items.length > 0 && <FindingsList findings={findings.data.items} />}
+      {findings.isSuccess && findings.data.items.length > 0 && <FindingsList findings={findings.data.items} explanations={byFinding} />}
       {findings.isSuccess && findings.data.totalItems > findings.data.items.length && (
         <p className="muted">
           Showing {findings.data.items.length} of {findings.data.totalItems} findings.

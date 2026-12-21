@@ -13,5 +13,12 @@ public interface CodeRepositoryJpaRepository extends JpaRepository<CodeRepositor
 
     Page<CodeRepositoryEntity> findAllByOrganizationId(UUID organizationId, Pageable pageable);
 
+    /**
+     * Cross-tenant lookup by the provider's immutable repository ID. Only for resolving an
+     * <em>authenticated</em> provider webhook to its owning tenant; callers must also check the
+     * installation ID. Never expose through a user-facing endpoint.
+     */
+    Optional<CodeRepositoryEntity> findByProviderAndExternalRepositoryId(String provider, String externalRepositoryId);
+
     boolean existsByOrganizationIdAndProviderAndOwnerAndName(UUID organizationId, String provider, String owner, String name);
 }

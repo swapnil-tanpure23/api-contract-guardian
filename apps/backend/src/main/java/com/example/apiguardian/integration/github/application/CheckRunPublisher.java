@@ -1,0 +1,129 @@
+package com.example.apiguardian.integration.github.application;
+
+import com.example.apiguardian.analysis.infrastructure.AnalysisEntity;
+import com.example.apiguardian.analysis.infrastructure.AnalysisJpaRepository;
+import com.example.apiguardian.analysis.infrastructure.ContractFindingEntity;
+import com.example.apiguardian.analysis.infrastructure.ContractFindingJpaRepository;
+import com.example.apiguardian.integration.github.application.GitHubClient.RepoRef;
+import com.example.apiguardian.integration.github.domain.CheckRun;
+import com.example.apiguardian.integration.github.domain.CheckRunReport;
+import com.example.apiguardian.integration.github.domain.CheckRunReport.AnalysisView;
+import com.example.apiguardian.integration.github.domain.CheckRunReport.FindingView;
+import com.example.apiguardian.integration.github.infrastructure.PullRequestCheckStore;
+import com.example.apiguardian.integration.github.infrastructure.PullRequestCheckStore.Check;
+import com.example.apiguardian.repository.infrastructure.CodeRepositoryEntity;
+import com.example.apiguardian.repository.infrastructure.CodeRepositoryJpaRepository;
+import com.example.apiguardian.specification.infrastructure.ApiSpecificationEntity;
+import com.example.apiguardian.specification.infrastructure.ApiSpecificationJpaRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Renders the current state of one PR check and publishes it: create the check run the first
+ * time, update it afterwards (so re-publication never creates duplicate checks on the PR).
+ */
+@Component
+public class CheckRunPublisher {
+
+    /** Findings rendered into a check run; beyond this the report links to the dashboard. */
+    private static final int MAX_FINDINGS = 1000;
+
+    private final PullRequestCheckStore checks;
+    private final CodeRepositoryJpaRepository repositories;
+    private final ApiSpecificationJpaRepository specifications;
+    private final AnalysisJpaRepository analyses;
+    private final ContractFindingJpaRepository findings;
+    private final GitHubClient github;
+    private final GitHubProperties properties;
+    private final TransactionTemplate readOnly;
+    private final MeterRegistry metrics;
+
+    private record Snapshot(Check check, CodeRepositoryEntity repo, ApiSpecificationEntity spec, CheckRun run) {
+    }
+
+    public CheckRunPublisher(PullRequestCheckStore checks, CodeRepositoryJpaRepository repositories,
+                             ApiSpecificationJpaRepository specifications, AnalysisJpaRepository analyses,
+                             ContractFindingJpaRepository findings, GitHubClient github, GitHubProperties properties,
+                             TransactionTemplate tx, MeterRegistry metrics) {
+        this.checks = checks;
+        this.repositories = repositories;
+        this.specifications = specifications;
+        this.analyses = analyses;
+        this.findings = findings;
+        this.github = github;
+        this.properties = properties;
+        this.readOnly = new TransactionTemplate(tx.getTransactionManager());
+        this.readOnly.setReadOnly(true);
+        this.metrics = metrics;
+    }
+
+    public void publish(PullRequestCheckStore.Claimed claimed) {
+        // Read and render in a short read-only transaction; call GitHub outside of it.
+        Snapshot s = readOnly.execute(status -> render(claimed.id()));
+        if (s == null) {
+            return;
+        }
+        if (s.repo().getStatus() != CodeRepositoryEntity.Status.ACTIVE) {
+            throw new GitHubApiException("REPOSITORY_DISCONNECTED", "Repository was disconnected", true);
+        }
+        RepoRef ref = new RepoRef(s.repo().getInstallationId(), s.repo().getOwner(), s.repo().getName());
+        long checkRunId;
+        if (s.check().checkRunId() == null) {
+            checkRunId = github.createCheckRun(ref, s.run());
+        } else {
+            checkRunId = s.check().checkRunId();
+            github.updateCheckRun(ref, checkRunId, s.run());
+        }
+        checks.markPublished(s.check().id(), claimed.requestedSeq(), checkRunId,
+                s.run().conclusion(), s.run().title(), s.run().summary());
+        metrics.counter("guardian.checkrun.published", "conclusion",
+                s.run().conclusion() == null ? s.run().status() : s.run().conclusion()).increment();
+    }
+
+    private Snapshot render(UUID checkId) {
+        Check check = checks.find(checkId).orElse(null);
+        if (check == null) {
+            return null;
+        }
+        CodeRepositoryEntity repo = repositories.findById(check.repositoryId()).orElseThrow();
+        ApiSpecificationEntity spec = specifications.findById(check.specificationId()).orElseThrow();
+        AnalysisView view = null;
+        List<FindingView> rows = List.of();
+        if (check.analysisId() != null) {
+            AnalysisEntity a = analyses.findById(check.analysisId()).orElseThrow();
+            view = new AnalysisView(a.getStatus().name(), a.getBreakingCount(), a.getPotentiallyBreakingCount(),
+                    a.getNonBreakingCount(), a.getInformationalCount(), a.getUnknownCount(), a.getErrorCode(),
+                    a.getErrorMessage());
+            if (a.getStatus() == AnalysisEntity.Status.COMPLETED || a.getStatus() == AnalysisEntity.Status.PARTIALLY_COMPLETED) {
+                rows = findings.findByAnalysisIdAndOrganizationId(a.getId(), a.getOrganizationId(),
+                                PageRequest.of(0, MAX_FINDINGS, Sort.by("position")))
+                        .map(CheckRunPublisher::view).getContent();
+            }
+        }
+        RepoRef ref = new RepoRef(repo.getInstallationId(), repo.getOwner(), repo.getName());
+        CheckRun run = CheckRunReport.render(new CheckRunReport.Input(properties.checkName(), spec.getSpecPath(),
+                check.baseSha(), check.headSha(), CheckRunReport.Outcome.valueOf(check.outcome()), check.outcomeDetail(),
+                view, rows, github.blobUrlBase(ref), detailsUrl(check)));
+        return new Snapshot(check, repo, spec, run);
+    }
+
+    private String detailsUrl(Check check) {
+        String base = properties.dashboardUrl();
+        if (base == null || base.isBlank() || check.analysisId() == null) {
+            return null;
+        }
+        return (base.endsWith("/") ? base : base + "/") + "analyses/" + check.analysisId();
+    }
+
+    private static FindingView view(ContractFindingEntity f) {
+        Object remediation = f.getEvidence() == null ? null : f.getEvidence().get("remediation");
+        return new FindingView(f.getRuleId(), f.getCompatibility(), f.getTitle(), f.getOperation(), f.getLocation(),
+                f.getBaseValue(), f.getHeadValue(), f.getBaseLine(), f.getHeadLine(),
+                remediation == null ? null : remediation.toString(), f.getRootCauseKey());
+    }
+}

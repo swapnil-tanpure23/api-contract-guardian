@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class RepositoryService {
 
     public record RegisterRepository(String provider, String owner, String name, String defaultBranch,
-                                     String externalRepositoryId) {
+                                     String externalRepositoryId, String installationId) {
     }
 
     private final CodeRepositoryJpaRepository repositories;
@@ -33,7 +33,7 @@ public class RepositoryService {
                     "Repository " + command.owner() + "/" + command.name() + " is already registered");
         }
         return repositories.save(new CodeRepositoryEntity(tenant.value(), provider, command.externalRepositoryId(),
-                command.owner(), command.name(), command.defaultBranch()));
+                command.owner(), command.name(), command.defaultBranch(), command.installationId()));
     }
 
     @Transactional(readOnly = true)

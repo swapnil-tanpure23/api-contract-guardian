@@ -15,6 +15,7 @@ import com.example.apiguardian.specification.infrastructure.SpecificationSnapsho
 import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -25,8 +26,16 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AnalysisService {
 
+    /**
+     * @param baseCommitSha commit the base snapshot was read from; defaults to the snapshot's own
+     *                      commit (snapshots are content-addressed, so that may be an older commit)
+     */
     public record RequestAnalysis(UUID specificationId, UUID baseSnapshotId, UUID headSnapshotId,
-                                  Integer pullRequestNumber) {
+                                  Integer pullRequestNumber, String baseCommitSha, String headCommitSha) {
+
+        public RequestAnalysis(UUID specificationId, UUID baseSnapshotId, UUID headSnapshotId, Integer pullRequestNumber) {
+            this(specificationId, baseSnapshotId, headSnapshotId, pullRequestNumber, null, null);
+        }
     }
 
     /** {@code created=false} means an equivalent analysis already existed (idempotent replay). */
@@ -37,13 +46,16 @@ public class AnalysisService {
     private final ContractFindingJpaRepository findings;
     private final SpecificationService specifications;
     private final ContractAnalyzer analyzer;
+    private final ApplicationEventPublisher events;
 
     public AnalysisService(AnalysisJpaRepository analyses, ContractFindingJpaRepository findings,
-                           SpecificationService specifications, ContractAnalyzer analyzer) {
+                           SpecificationService specifications, ContractAnalyzer analyzer,
+                           ApplicationEventPublisher events) {
         this.analyses = analyses;
         this.findings = findings;
         this.specifications = specifications;
         this.analyzer = analyzer;
+        this.events = events;
     }
 
     @Transactional
@@ -80,7 +92,9 @@ public class AnalysisService {
         try {
             AnalysisEntity analysis = analyses.saveAndFlush(new AnalysisEntity(tenant.value(), specification.getRepositoryId(),
                     specification.getId(), base.getId(), head.getId(), command.pullRequestNumber(),
-                    base.getCommitSha(), head.getCommitSha(), analyzer.ruleSetVersion(), policyVersion, idempotencyKey));
+                    command.baseCommitSha() != null ? command.baseCommitSha() : base.getCommitSha(),
+                    command.headCommitSha() != null ? command.headCommitSha() : head.getCommitSha(),
+                    analyzer.ruleSetVersion(), policyVersion, idempotencyKey));
             return new Requested(analysis, true);
         } catch (DataIntegrityViolationException race) {
             throw new ConflictException("ANALYSIS_CONCURRENT_REQUEST", "An equivalent analysis was requested concurrently; retry");
@@ -115,6 +129,7 @@ public class AnalysisService {
             throw new ConflictException("ANALYSIS_NOT_FAILED", "Only FAILED analyses can be reprocessed");
         }
         analysis.requeue();
+        events.publishEvent(new AnalysisStateChanged(analysis.getId(), analysis.getOrganizationId(), analysis.getStatus().name()));
         return analysis;
     }
 }

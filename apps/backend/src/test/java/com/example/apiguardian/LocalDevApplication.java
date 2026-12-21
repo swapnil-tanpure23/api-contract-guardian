@@ -18,11 +18,13 @@ public final class LocalDevApplication {
     }
 
     public static void main(String[] args) throws Exception {
-        Path dataDir = Path.of(".data", "embedded-pg").toAbsolutePath();
+        // Overridable so a second instance (or a test run) never shares a data directory.
+        Path dataDir = Path.of(env("GUARDIAN_DEV_PG_DATA", ".data/embedded-pg")).toAbsolutePath();
+        int port = Integer.parseInt(env("GUARDIAN_DEV_PG_PORT", "54329"));
         EmbeddedPostgres pg = EmbeddedPostgres.builder()
                 .setDataDirectory(dataDir)
                 .setCleanDataDirectory(false)
-                .setPort(54329)
+                .setPort(port)
                 .start();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try {
@@ -38,5 +40,10 @@ public final class LocalDevApplication {
         SpringApplication app = new SpringApplication(ApiGuardianApplication.class);
         app.setAdditionalProfiles("local");
         app.run(args);
+    }
+
+    private static String env(String name, String fallback) {
+        String value = System.getenv(name);
+        return value == null || value.isBlank() ? fallback : value;
     }
 }

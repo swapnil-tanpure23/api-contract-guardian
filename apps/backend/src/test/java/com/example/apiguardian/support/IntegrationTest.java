@@ -6,6 +6,10 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -15,12 +19,26 @@ import org.springframework.test.context.DynamicPropertySource;
         "guardian.security.dev-tenant-header-enabled=true",
         // The scheduler runs once at startup then effectively never; tests drive the worker explicitly.
         "guardian.analysis.worker.poll-interval=1h",
-        "guardian.analysis.worker.retry-base-delay=0s"
+        "guardian.analysis.worker.retry-base-delay=0s",
+        "guardian.github.worker.poll-interval=1h",
+        "guardian.github.worker.retry-base-delay=0s",
+        "guardian.github.webhook-secret=" + IntegrationTest.WEBHOOK_SECRET
 })
 @AutoConfigureMockMvc
+@Import(IntegrationTest.TestGitHub.class)
 public abstract class IntegrationTest {
 
+    protected static final String WEBHOOK_SECRET = "test-webhook-secret";
     protected static final Path ARTIFACT_ROOT;
+
+    @TestConfiguration
+    static class TestGitHub {
+        @Bean
+        @Primary
+        FakeGitHubClient fakeGitHubClient() {
+            return new FakeGitHubClient();
+        }
+    }
 
     static {
         try {

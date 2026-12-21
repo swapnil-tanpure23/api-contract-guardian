@@ -56,6 +56,12 @@ public class ContractFindingEntity {
     private boolean aiContributed;
     @Column(nullable = false, updatable = false)
     private int position;
+    @Column(name = "base_line", updatable = false)
+    private Integer baseLine;
+    @Column(name = "head_line", updatable = false)
+    private Integer headLine;
+    @Column(name = "root_cause_key", nullable = false, updatable = false)
+    private String rootCauseKey;
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -67,7 +73,7 @@ public class ContractFindingEntity {
                                  String changeType, String direction, String compatibility, String severity, String title,
                                  String description, String operation, String location, String basePointer,
                                  String headPointer, String baseValue, String headValue, Map<String, Object> evidence,
-                                 boolean aiContributed) {
+                                 boolean aiContributed, Integer baseLine, Integer headLine, String rootCauseKey) {
         this.id = UUID.randomUUID();
         this.analysisId = analysisId;
         this.organizationId = organizationId;
@@ -88,6 +94,9 @@ public class ContractFindingEntity {
         this.headValue = headValue;
         this.evidence = evidence;
         this.aiContributed = aiContributed;
+        this.baseLine = baseLine;
+        this.headLine = headLine;
+        this.rootCauseKey = rootCauseKey;
         this.createdAt = Instant.now();
     }
 
@@ -110,4 +119,7 @@ public class ContractFindingEntity {
     public Map<String, Object> getEvidence() { return evidence; }
     public boolean isAiContributed() { return aiContributed; }
     public int getPosition() { return position; }
+    public Integer getBaseLine() { return baseLine; }
+    public Integer getHeadLine() { return headLine; }
+    public String getRootCauseKey() { return rootCauseKey; }
 }

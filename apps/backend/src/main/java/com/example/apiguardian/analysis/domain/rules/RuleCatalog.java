@@ -22,7 +22,7 @@ import java.util.function.Predicate;
  */
 public final class RuleCatalog {
 
-    public static final String VERSION = "2026.12.0";
+    public static final String VERSION = "2026.12.1";
 
     /** Catch-all so a change is never silently dropped (spec principle: fail safely). */
     public static final String FALLBACK_RULE_ID = "CG-GEN-000";
@@ -36,6 +36,19 @@ public final class RuleCatalog {
     private static final Predicate<ContractChange> NARROWED = c -> c.flag("narrowed");
     private static final Predicate<ContractChange> SUCCESS = c -> c.flag("success");
     private static final Predicate<ContractChange> NOW_VISIBLE = c -> c.flag("nowVisible");
+    private static final Predicate<ContractChange> WAS_REQUIRED = c -> c.flag("wasRequired");
+    private static final Predicate<ContractChange> NARROWS = effect("NARROWED");
+    private static final Predicate<ContractChange> WIDENS = effect("WIDENED");
+    private static final Predicate<ContractChange> ONE_OF = c -> "oneOf".equals(c.attribute("keyword"));
+
+    private static Predicate<ContractChange> effect(String effect) {
+        return c -> effect.equals(c.attribute("effect"));
+    }
+
+    private static Predicate<ContractChange> aspect(String... aspects) {
+        List<String> values = List.of(aspects);
+        return c -> values.contains(c.attribute("aspect"));
+    }
 
     private static final String TOLERANT_READER =
             "Consumers are tolerant readers that ignore unknown fields and values they do not use.";
@@ -65,6 +78,12 @@ public final class RuleCatalog {
                 "Operation deprecated",
                 "No immediate impact; consumers should plan migration.",
                 List.of(), "Publish a sunset date and migration guide."));
+        r.add(rule("CG-OP-005", OPERATION_MOVED, null, null, BREAKING,
+                "Operation moved to a different path or method",
+                "Clients calling the old path/method will receive 404/405 errors; the operationId is unchanged, "
+                        + "so this looks like a rename.",
+                List.of("Matched by identical operationId in base and head."),
+                "Keep the old route as a deprecated alias, or redirect, until consumers migrate."));
 
         // ------------------------------------------------------------ parameters
         r.add(rule("CG-PARAM-001", PARAMETER_ADDED, REQUEST, REQUIRED, BREAKING,
@@ -93,6 +112,9 @@ public final class RuleCatalog {
                 "Parameter serialization changed",
                 "Existing clients encode the parameter in the old style, which the server may no longer parse.",
                 List.of(), "Keep the original style/explode settings."));
+        r.add(rule("CG-PARAM-007", PARAMETER_DEPRECATED, REQUEST, null, INFORMATIONAL,
+                "Parameter deprecated",
+                "No immediate impact; clients should stop sending it.", List.of(), "Publish a removal date."));
 
         // ------------------------------------------------------------ request body
         r.add(rule("CG-REQ-001", REQUEST_BODY_ADDED, REQUEST, REQUIRED, BREAKING,
@@ -177,6 +199,29 @@ public final class RuleCatalog {
         r.add(rule("CG-REQ-024", ADDITIONAL_PROPERTIES_CHANGED, REQUEST, null, NON_BREAKING,
                 "Request additional properties relaxed",
                 "The server accepts more payloads.", List.of(), "None required."));
+        r.add(rule("CG-REQ-025", CONSTRAINT_CHANGED, REQUEST, NARROWS, BREAKING,
+                "Request constraint tightened",
+                "Values that existing clients send may now fail validation (e.g. a shorter maxLength or higher minimum).",
+                List.of(), "Keep the original limit, or validate leniently and warn during a migration period."));
+        r.add(rule("CG-REQ-026", CONSTRAINT_CHANGED, REQUEST, WIDENS, NON_BREAKING,
+                "Request constraint relaxed",
+                "The server accepts more values; existing requests remain valid.", List.of(), "None required."));
+        r.add(rule("CG-REQ-027", CONSTRAINT_CHANGED, REQUEST, null, POTENTIALLY_BREAKING,
+                "Request pattern changed",
+                "Values accepted by the old pattern may be rejected by the new one.",
+                List.of("Regular expression containment is not evaluated."),
+                "Test previously valid example values against the new pattern."));
+        r.add(rule("CG-REQ-028", VARIANT_REMOVED, REQUEST, null, BREAKING,
+                "Request schema variant removed",
+                "Clients sending payloads of the removed shape will be rejected.",
+                List.of(), "Keep accepting the variant during a deprecation period."));
+        r.add(rule("CG-REQ-029", VARIANT_ADDED, REQUEST, ONE_OF, POTENTIALLY_BREAKING,
+                "Request oneOf variant added",
+                "Existing payloads that also match the new variant will fail oneOf (exactly-one) validation.",
+                List.of(), "Ensure variants are mutually exclusive, e.g. with a discriminator."));
+        r.add(rule("CG-REQ-030", VARIANT_ADDED, REQUEST, null, NON_BREAKING,
+                "Request anyOf variant added",
+                "The server accepts more payload shapes.", List.of(), "None required."));
 
         // ------------------------------------------------------------ responses
         r.add(rule("CG-RES-001", RESPONSE_STATUS_ADDED, RESPONSE, null, POTENTIALLY_BREAKING,
@@ -199,6 +244,24 @@ public final class RuleCatalog {
         r.add(rule("CG-RES-005", MEDIA_TYPE_ADDED, RESPONSE, null, NON_BREAKING,
                 "Response media type added",
                 "Existing clients are unaffected.", List.of(), "None required."));
+
+        r.add(rule("CG-RES-006", RESPONSE_HEADER_REMOVED, RESPONSE, WAS_REQUIRED, BREAKING,
+                "Required response header removed",
+                "Clients relying on this always-present header will no longer receive it.",
+                List.of(), "Keep sending the header and mark it deprecated."));
+        r.add(rule("CG-RES-007", RESPONSE_HEADER_REMOVED, RESPONSE, null, POTENTIALLY_BREAKING,
+                "Response header removed",
+                "Clients reading this header will no longer receive it.",
+                List.of(), "Confirm no consumer reads the header."));
+        r.add(rule("CG-RES-008", RESPONSE_HEADER_ADDED, RESPONSE, null, NON_BREAKING,
+                "Response header added",
+                "Existing clients are unaffected.", List.of(), "None required."));
+        r.add(rule("CG-RES-009", RESPONSE_HEADER_REQUIRED_CHANGED, RESPONSE, NOW_REQUIRED, NON_BREAKING,
+                "Response header now always present",
+                "Existing clients are unaffected.", List.of(), "None required."));
+        r.add(rule("CG-RES-030", RESPONSE_HEADER_REQUIRED_CHANGED, RESPONSE, null, POTENTIALLY_BREAKING,
+                "Response header no longer always present",
+                "Clients assuming the header is always present may fail.", List.of(), "Keep sending the header."));
 
         // ------------------------------------------------------------ response schema
         r.add(rule("CG-RES-010", PROPERTY_REMOVED, RESPONSE, null, BREAKING,
@@ -247,6 +310,20 @@ public final class RuleCatalog {
         r.add(rule("CG-RES-022", ADDITIONAL_PROPERTIES_CHANGED, RESPONSE, null, POTENTIALLY_BREAKING,
                 "Response additional properties allowed",
                 "Clients may receive unexpected properties.", List.of(TOLERANT_READER), "Confirm consumers are tolerant readers."));
+        r.add(rule("CG-RES-023", CONSTRAINT_CHANGED, RESPONSE, NARROWS, NON_BREAKING,
+                "Response constraint tightened",
+                "The server returns a subset of previous values.", List.of(), "None required."));
+        r.add(rule("CG-RES-024", CONSTRAINT_CHANGED, RESPONSE, null, POTENTIALLY_BREAKING,
+                "Response constraint relaxed or changed",
+                "Clients may receive values outside the range they were built for (e.g. longer strings, larger numbers).",
+                List.of(), "Confirm consumer storage and validation accept the wider range."));
+        r.add(rule("CG-RES-025", VARIANT_ADDED, RESPONSE, null, POTENTIALLY_BREAKING,
+                "Response schema variant added",
+                "Clients may receive a payload shape they do not know how to handle.",
+                List.of(), "Confirm consumers handle unknown variants (e.g. via a discriminator default)."));
+        r.add(rule("CG-RES-026", VARIANT_REMOVED, RESPONSE, null, NON_BREAKING,
+                "Response schema variant removed",
+                "The server returns fewer shapes.", List.of(TOLERANT_READER), "None required."));
 
         // ------------------------------------------------------------ either direction
         r.add(rule("CG-SCH-001", FORMAT_CHANGED, null, null, POTENTIALLY_BREAKING,
@@ -260,6 +337,9 @@ public final class RuleCatalog {
                 "Property no longer visible on this side of the exchange",
                 "Behaves like a removed property (readOnly/writeOnly changed).", List.of(),
                 "Confirm no consumer depends on the property in this direction."));
+        r.add(rule("CG-SCH-004", PROPERTY_DEPRECATED, null, null, INFORMATIONAL,
+                "Property deprecated",
+                "No immediate impact; consumers should plan migration.", List.of(), "Publish a removal date."));
         r.add(rule("CG-SCH-010", COMPOSITION_CHANGED, null, null, UNKNOWN,
                 "Schema composition changed",
                 "oneOf/anyOf/not changes require case-by-case analysis; not classified automatically.",
@@ -282,6 +362,22 @@ public final class RuleCatalog {
                 "Security requirements changed",
                 "Existing credentials or scopes may no longer be accepted.",
                 List.of(), "Keep accepting existing schemes and scopes during migration."));
+
+        r.add(rule("CG-SEC-005", SECURITY_SCHEME_CHANGED, OPERATION, aspect("definition", "flowRemoved", "scopeRemoved"), BREAKING,
+                "Security scheme changed incompatibly",
+                "Existing credentials may stop working (different header/name, scheme, token URL, flow or scope).",
+                List.of(), "Add a new scheme alongside the old one and migrate consumers."));
+        r.add(rule("CG-SEC-006", SECURITY_SCHEME_CHANGED, OPERATION, null, NON_BREAKING,
+                "Security scheme extended",
+                "A new flow or scope was added; existing credentials keep working.", List.of(), "None required."));
+        r.add(rule("CG-SEC-007", SECURITY_SCHEME_REMOVED, OPERATION, null, POTENTIALLY_BREAKING,
+                "Security scheme removed",
+                "Operations that referenced this scheme no longer accept its credentials.",
+                List.of("Operation-level effects are reported separately as security requirement changes."),
+                "Confirm no operation or consumer still relies on the scheme."));
+        r.add(rule("CG-SEC-008", SECURITY_SCHEME_ADDED, OPERATION, null, NON_BREAKING,
+                "Security scheme added",
+                "Existing clients are unaffected until an operation requires it.", List.of(), "None required."));
 
         return List.copyOf(r);
     }

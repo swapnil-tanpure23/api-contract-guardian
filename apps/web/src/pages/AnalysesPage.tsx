@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import type { Analysis } from '../api/types';
 import { EmptyState, ErrorState, Loading } from '../components/States';
+import { CommitRef } from '../components/CommitRef';
 import { StatusBadge } from '../components/StatusBadge';
 
 const isPending = (a: Analysis) => a.status === 'QUEUED' || a.status === 'RUNNING';
@@ -56,7 +57,7 @@ export function AnalysesPage() {
                     <td>
                       <Link to={`/analyses/${a.analysisId}`}>
                         {a.pullRequestNumber ? `PR #${a.pullRequestNumber} · ` : ''}
-                        <code>{a.baseCommit ?? 'base'}</code> → <code>{a.headCommit ?? 'head'}</code>
+                        <CommitRef sha={a.baseCommit} fallback="base" /> → <CommitRef sha={a.headCommit} fallback="head" />
                       </Link>
                     </td>
                     <td className="num">{a.summary?.breaking ?? '—'}</td>

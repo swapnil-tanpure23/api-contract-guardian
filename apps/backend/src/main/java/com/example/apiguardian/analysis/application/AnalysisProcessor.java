@@ -12,6 +12,7 @@ import com.example.apiguardian.specification.application.ArtifactStore;
 import com.example.apiguardian.specification.application.SpecificationService;
 import com.example.apiguardian.specification.domain.ContractParser;
 import com.example.apiguardian.specification.domain.NormalizedContract;
+import com.example.apiguardian.specification.domain.SourceLocator;
 import com.example.apiguardian.specification.domain.SpecificationValidationException;
 import com.example.apiguardian.specification.infrastructure.SpecificationSnapshotEntity;
 import com.example.apiguardian.specification.infrastructure.SpecificationSnapshotJpaRepository;
@@ -21,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,16 +53,24 @@ public class AnalysisProcessor {
     private final ArtifactStore artifactStore;
     private final ContractParser parser;
     private final ContractAnalyzer analyzer;
+    private final SourceLocator sourceLocator;
+    private final ApplicationEventPublisher events;
+
+    private record Loaded(NormalizedContract contract, SourceLocator.SourceIndex index) {
+    }
 
     public AnalysisProcessor(AnalysisJpaRepository analyses, ContractFindingJpaRepository findings,
                              SpecificationSnapshotJpaRepository snapshots, ArtifactStore artifactStore,
-                             ContractParser parser, ContractAnalyzer analyzer) {
+                             ContractParser parser, ContractAnalyzer analyzer, SourceLocator sourceLocator,
+                             ApplicationEventPublisher events) {
         this.analyses = analyses;
         this.findings = findings;
         this.snapshots = snapshots;
         this.artifactStore = artifactStore;
         this.parser = parser;
         this.analyzer = analyzer;
+        this.sourceLocator = sourceLocator;
+        this.events = events;
     }
 
     @Transactional
@@ -71,20 +81,20 @@ public class AnalysisProcessor {
             return; // claimed by someone else or already finished
         }
 
-        NormalizedContract base = load(analysis, analysis.getBaseSnapshotId());
-        NormalizedContract head = load(analysis, analysis.getHeadSnapshotId());
+        Loaded base = load(analysis, analysis.getBaseSnapshotId());
+        Loaded head = load(analysis, analysis.getHeadSnapshotId());
 
         if (!analyzer.ruleSetVersion().equals(analysis.getRuleSetVersion())) {
             throw new PermanentAnalysisFailure("RULE_SET_VERSION_MISMATCH",
                     "Analysis requires rule set " + analysis.getRuleSetVersion() + " but worker runs " + analyzer.ruleSetVersion());
         }
-        ContractAnalyzer.Result result = analyzer.analyze(base, head,
+        ContractAnalyzer.Result result = analyzer.analyze(base.contract(), head.contract(),
                 new CompatibilityContext(analysis.getPolicyVersion(), Map.of()));
 
         findings.deleteByAnalysisId(analysis.getId());
         List<ContractFindingEntity> rows = new ArrayList<>(result.findings().size());
         for (int i = 0; i < result.findings().size(); i++) {
-            rows.add(toEntity(analysis, i, result.findings().get(i)));
+            rows.add(toEntity(analysis, i, result.findings().get(i), base.index(), head.index()));
         }
         findings.saveAll(rows);
 
@@ -95,9 +105,10 @@ public class AnalysisProcessor {
                 summary.get(Compatibility.NON_BREAKING).intValue(),
                 summary.get(Compatibility.INFORMATIONAL).intValue(),
                 summary.get(Compatibility.UNKNOWN).intValue());
+        events.publishEvent(new AnalysisStateChanged(analysis.getId(), analysis.getOrganizationId(), analysis.getStatus().name()));
     }
 
-    private NormalizedContract load(AnalysisEntity analysis, UUID snapshotId) {
+    private Loaded load(AnalysisEntity analysis, UUID snapshotId) {
         SpecificationSnapshotEntity snapshot = snapshots.findByIdAndOrganizationId(snapshotId, analysis.getOrganizationId())
                 .orElseThrow(() -> new PermanentAnalysisFailure("SNAPSHOT_MISSING", "Snapshot " + snapshotId + " not found"));
         byte[] bytes = artifactStore.get(snapshot.getStorageUri())
@@ -105,14 +116,16 @@ public class AnalysisProcessor {
         if (!SpecificationService.sha256(bytes).equals(snapshot.getContentHash())) {
             throw new PermanentAnalysisFailure("ARTIFACT_INTEGRITY", "Artifact content hash mismatch for snapshot " + snapshotId);
         }
+        String text = new String(bytes, StandardCharsets.UTF_8);
         try {
-            return parser.parse(new String(bytes, StandardCharsets.UTF_8)).contract();
+            return new Loaded(parser.parse(text).contract(), sourceLocator.index(text));
         } catch (SpecificationValidationException e) {
             throw new PermanentAnalysisFailure(e.issues().isEmpty() ? "SPEC_INVALID" : e.issues().getFirst().code(), e.getMessage());
         }
     }
 
-    private static ContractFindingEntity toEntity(AnalysisEntity analysis, int position, ContractFinding f) {
+    private static ContractFindingEntity toEntity(AnalysisEntity analysis, int position, ContractFinding f,
+                                                  SourceLocator.SourceIndex baseIndex, SourceLocator.SourceIndex headIndex) {
         Map<String, Object> evidence = new LinkedHashMap<>();
         evidence.put("clientImpact", f.clientImpact());
         evidence.put("assumptions", f.assumptions());
@@ -125,6 +138,7 @@ public class AnalysisProcessor {
         return new ContractFindingEntity(analysis.getId(), analysis.getOrganizationId(), position, f.fingerprint(),
                 f.ruleId(), f.changeType().name(), f.direction().name(), f.compatibility().name(), f.severity().name(),
                 f.title(), f.description(), f.operation(), f.location(), f.basePointer(), f.headPointer(),
-                f.baseValue(), f.headValue(), evidence, f.aiContributed());
+                f.baseValue(), f.headValue(), evidence, f.aiContributed(),
+                baseIndex.line(f.basePointer()), headIndex.line(f.headPointer()), f.rootCauseKey());
     }
 }

@@ -1,5 +1,7 @@
 package com.example.apiguardian.analysis.domain;
 
+import com.example.apiguardian.specification.domain.Constraints;
+import com.example.apiguardian.specification.domain.Header;
 import com.example.apiguardian.specification.domain.MediaType;
 import com.example.apiguardian.specification.domain.NormalizedContract;
 import com.example.apiguardian.specification.domain.Operation;
@@ -10,8 +12,10 @@ import com.example.apiguardian.specification.domain.RequestBody;
 import com.example.apiguardian.specification.domain.Response;
 import com.example.apiguardian.specification.domain.SchemaNode;
 import com.example.apiguardian.specification.domain.SecurityRequirement;
+import com.example.apiguardian.specification.domain.SecurityScheme;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -19,7 +23,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.SortedSet;
+import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Function;
 
 /**
  * Deterministic semantic diff over the canonical model. Pure domain logic: no I/O, no framework.
@@ -29,28 +35,60 @@ import java.util.TreeSet;
  */
 public class SemanticContractDiffEngine implements ContractDiffEngine {
 
+    /** Effect of a constraint change on the set of accepted values. */
+    public static final String NARROWED = "NARROWED";
+    public static final String WIDENED = "WIDENED";
+    public static final String CHANGED = "CHANGED";
+
+    private static final String GLOBAL = "(components)";
+
     @Override
     public List<ContractChange> compare(NormalizedContract base, NormalizedContract head) {
         Collector out = new Collector();
 
+        Map<OperationKey, Operation> removed = new TreeMap<>();
+        Map<OperationKey, Operation> added = new TreeMap<>();
         for (Map.Entry<OperationKey, Operation> entry : base.operations().entrySet()) {
-            Operation baseOp = entry.getValue();
             Operation headOp = head.operations().get(entry.getKey());
             if (headOp == null) {
-                out.add(ChangeType.OPERATION_REMOVED, Direction.OPERATION, baseOp.displayName(), "",
-                        baseOp.pointer(), null, baseOp.displayName(), null,
-                        Map.of("deprecatedInBase", String.valueOf(baseOp.deprecated())));
+                removed.put(entry.getKey(), entry.getValue());
             } else {
-                compareOperation(baseOp, headOp, out);
+                compareOperation(entry.getValue(), headOp, out);
             }
         }
         for (Map.Entry<OperationKey, Operation> entry : head.operations().entrySet()) {
             if (!base.operations().containsKey(entry.getKey())) {
-                Operation headOp = entry.getValue();
+                added.put(entry.getKey(), entry.getValue());
+            }
+        }
+
+        // Pair removed/added operations that keep the same operationId: report a move, then diff contents.
+        Map<String, Operation> addedById = new HashMap<>();
+        added.values().stream().filter(o -> o.operationId() != null)
+                .forEach(o -> addedById.merge(o.operationId(), o, (a, b) -> null));
+        Set<Operation> moved = new java.util.HashSet<>();
+        for (Operation baseOp : removed.values()) {
+            Operation headOp = baseOp.operationId() == null ? null : addedById.get(baseOp.operationId());
+            if (headOp != null && !moved.contains(headOp)) {
+                moved.add(headOp);
+                out.add(ChangeType.OPERATION_MOVED, Direction.OPERATION, baseOp.displayName(), "",
+                        baseOp.pointer(), headOp.pointer(), baseOp.displayName(), headOp.displayName(),
+                        Map.of("operationId", baseOp.operationId()));
+                compareOperation(baseOp, headOp, out);
+            } else {
+                out.add(ChangeType.OPERATION_REMOVED, Direction.OPERATION, baseOp.displayName(), "",
+                        baseOp.pointer(), null, baseOp.displayName(), null,
+                        Map.of("deprecatedInBase", String.valueOf(baseOp.deprecated())));
+            }
+        }
+        for (Operation headOp : added.values()) {
+            if (!moved.contains(headOp)) {
                 out.add(ChangeType.OPERATION_ADDED, Direction.OPERATION, headOp.displayName(), "",
                         null, headOp.pointer(), null, headOp.displayName(), Map.of());
             }
         }
+
+        compareSecuritySchemes(base.securitySchemes(), head.securitySchemes(), out);
         return out.changes();
     }
 
@@ -90,6 +128,10 @@ public class SemanticContractDiffEngine implements ContractDiffEngine {
                 out.add(ChangeType.PARAMETER_REQUIRED_CHANGED, Direction.REQUEST, op, location, b.pointer(), h.pointer(),
                         String.valueOf(b.required()), String.valueOf(h.required()),
                         Map.of("nowRequired", String.valueOf(h.required())));
+            }
+            if (!b.deprecated() && h.deprecated()) {
+                out.add(ChangeType.PARAMETER_DEPRECATED, Direction.REQUEST, op, location, b.pointer(), h.pointer(),
+                        "false", "true", Map.of());
             }
             if (!Objects.equals(b.style(), h.style()) || !Objects.equals(b.explode(), h.explode())) {
                 out.add(ChangeType.PARAMETER_SERIALIZATION_CHANGED, Direction.REQUEST, op, location, b.pointer(), h.pointer(),
@@ -143,11 +185,38 @@ public class SemanticContractDiffEngine implements ContractDiffEngine {
                 continue;
             }
             compareContent(op, location, Direction.RESPONSE, b.content(), h.content(), out);
+            compareHeaders(op, location, b.headers(), h.headers(), out);
         }
         for (Map.Entry<String, Response> e : head.entrySet()) {
             if (!base.containsKey(e.getKey())) {
                 out.add(ChangeType.RESPONSE_STATUS_ADDED, Direction.RESPONSE, op, "response " + e.getKey(), null,
                         e.getValue().pointer(), null, e.getKey(), Map.of("success", String.valueOf(e.getValue().isSuccess())));
+            }
+        }
+    }
+
+    private void compareHeaders(String op, String responseLocation, SortedMap<String, Header> base,
+                                SortedMap<String, Header> head, Collector out) {
+        for (Map.Entry<String, Header> e : base.entrySet()) {
+            Header b = e.getValue();
+            Header h = head.get(e.getKey());
+            String location = responseLocation + " header " + e.getKey();
+            if (h == null) {
+                out.add(ChangeType.RESPONSE_HEADER_REMOVED, Direction.RESPONSE, op, location, b.pointer(), null,
+                        e.getKey(), null, Map.of("wasRequired", String.valueOf(b.required())));
+                continue;
+            }
+            if (b.required() != h.required()) {
+                out.add(ChangeType.RESPONSE_HEADER_REQUIRED_CHANGED, Direction.RESPONSE, op, location, b.pointer(),
+                        h.pointer(), String.valueOf(b.required()), String.valueOf(h.required()),
+                        Map.of("nowRequired", String.valueOf(h.required())));
+            }
+            compareSchema(op, location, Direction.RESPONSE, b.schema(), h.schema(), out, new LinkedHashSet<>());
+        }
+        for (Map.Entry<String, Header> e : head.entrySet()) {
+            if (!base.containsKey(e.getKey())) {
+                out.add(ChangeType.RESPONSE_HEADER_ADDED, Direction.RESPONSE, op, responseLocation + " header " + e.getKey(),
+                        null, e.getValue().pointer(), null, e.getKey(), Map.of());
             }
         }
     }
@@ -199,17 +268,17 @@ public class SemanticContractDiffEngine implements ContractDiffEngine {
 
         compareTypes(op, location, dir, base, head, out);
         compareEnum(op, location, dir, base, head, out);
+        compareConstraints(op, location, dir, base, head, out);
 
+        if (!base.isDeprecated() && head.isDeprecated()) {
+            out.add(ChangeType.PROPERTY_DEPRECATED, dir, op, location, base.pointer(), head.pointer(), "false", "true", Map.of());
+        }
         if (!Objects.equals(base.additionalProperties(), head.additionalProperties())) {
             out.add(ChangeType.ADDITIONAL_PROPERTIES_CHANGED, dir, op, location, base.pointer(), head.pointer(),
                     String.valueOf(base.additionalProperties()), String.valueOf(head.additionalProperties()),
                     Map.of("narrowed", String.valueOf("false".equals(head.additionalProperties()))));
         }
-        if (!base.compositionKinds().equals(head.compositionKinds())) {
-            out.add(ChangeType.COMPOSITION_CHANGED, dir, op, location, base.pointer(), head.pointer(),
-                    base.compositionKinds().toString(), head.compositionKinds().toString(), Map.of());
-        }
-
+        compareVariants(op, location, dir, base, head, out, visitedRefs);
         compareProperties(op, location, dir, base, head, out, visitedRefs);
 
         if (base.items() != null || head.items() != null) {
@@ -279,6 +348,150 @@ public class SemanticContractDiffEngine implements ContractDiffEngine {
             }
         }
     }
+
+    // ---------------------------------------------------------------- constraints
+
+    private void compareConstraints(String op, String location, Direction dir, SchemaNode base, SchemaNode head,
+                                    Collector out) {
+        Constraints b = base.constraints();
+        Constraints h = head.constraints();
+        if (b.equals(h)) {
+            return;
+        }
+        lowerBound(op, location, dir, base, head, "minimum", b.minimum(), h.minimum(), out);
+        upperBound(op, location, dir, base, head, "maximum", b.maximum(), h.maximum(), out);
+        lowerInt(op, location, dir, base, head, "minLength", b.minLength(), h.minLength(), out);
+        upperInt(op, location, dir, base, head, "maxLength", b.maxLength(), h.maxLength(), out);
+        lowerInt(op, location, dir, base, head, "minItems", b.minItems(), h.minItems(), out);
+        upperInt(op, location, dir, base, head, "maxItems", b.maxItems(), h.maxItems(), out);
+        lowerInt(op, location, dir, base, head, "minProperties", b.minProperties(), h.minProperties(), out);
+        upperInt(op, location, dir, base, head, "maxProperties", b.maxProperties(), h.maxProperties(), out);
+        if (!Objects.equals(b.pattern(), h.pattern())) {
+            String effect = b.pattern() == null ? NARROWED : h.pattern() == null ? WIDENED : CHANGED;
+            constraint(op, location, dir, base, head, "pattern", b.pattern(), h.pattern(), effect, out);
+        }
+        if (!Objects.equals(b.uniqueItems(), h.uniqueItems())) {
+            constraint(op, location, dir, base, head, "uniqueItems", String.valueOf(b.uniqueItems() != null),
+                    String.valueOf(h.uniqueItems() != null), h.uniqueItems() != null ? NARROWED : WIDENED, out);
+        }
+    }
+
+    private void lowerBound(String op, String loc, Direction dir, SchemaNode bn, SchemaNode hn, String name,
+                            Constraints.Bound b, Constraints.Bound h, Collector out) {
+        if (Objects.equals(b, h)) {
+            return;
+        }
+        String effect = b == null ? NARROWED : h == null ? WIDENED : h.isTighterLowerThan(b) ? NARROWED : WIDENED;
+        constraint(op, loc, dir, bn, hn, name, str(b), str(h), effect, out);
+    }
+
+    private void upperBound(String op, String loc, Direction dir, SchemaNode bn, SchemaNode hn, String name,
+                            Constraints.Bound b, Constraints.Bound h, Collector out) {
+        if (Objects.equals(b, h)) {
+            return;
+        }
+        String effect = b == null ? NARROWED : h == null ? WIDENED : h.isTighterUpperThan(b) ? NARROWED : WIDENED;
+        constraint(op, loc, dir, bn, hn, name, str(b), str(h), effect, out);
+    }
+
+    private void lowerInt(String op, String loc, Direction dir, SchemaNode bn, SchemaNode hn, String name,
+                          Integer b, Integer h, Collector out) {
+        if (Objects.equals(b, h)) {
+            return;
+        }
+        String effect = b == null ? NARROWED : h == null ? WIDENED : h > b ? NARROWED : WIDENED;
+        constraint(op, loc, dir, bn, hn, name, str(b), str(h), effect, out);
+    }
+
+    private void upperInt(String op, String loc, Direction dir, SchemaNode bn, SchemaNode hn, String name,
+                          Integer b, Integer h, Collector out) {
+        if (Objects.equals(b, h)) {
+            return;
+        }
+        String effect = b == null ? NARROWED : h == null ? WIDENED : h < b ? NARROWED : WIDENED;
+        constraint(op, loc, dir, bn, hn, name, str(b), str(h), effect, out);
+    }
+
+    private void constraint(String op, String loc, Direction dir, SchemaNode bn, SchemaNode hn, String name,
+                            String baseValue, String headValue, String effect, Collector out) {
+        out.add(ChangeType.CONSTRAINT_CHANGED, dir, op, loc + " (" + name + ")", bn.pointer() + "/" + name,
+                hn.pointer() + "/" + name, baseValue, headValue, Map.of("constraint", name, "effect", effect));
+    }
+
+    private static String str(Object value) {
+        return value == null ? null : value.toString();
+    }
+
+    // ---------------------------------------------------------------- oneOf / anyOf / not
+
+    private void compareVariants(String op, String location, Direction dir, SchemaNode base, SchemaNode head,
+                                 Collector out, Set<String> visitedRefs) {
+        if (base.variants().equals(head.variants())) {
+            return;
+        }
+        Set<String> keywords = new TreeSet<>(base.variants().keySet());
+        keywords.addAll(head.variants().keySet());
+        for (String keyword : keywords) {
+            List<SchemaNode> b = base.variants().get(keyword);
+            List<SchemaNode> h = head.variants().get(keyword);
+            if (Objects.equals(b, h)) {
+                continue;
+            }
+            if (b == null || h == null || "not".equals(keyword)) {
+                out.add(ChangeType.COMPOSITION_CHANGED, dir, op, location, base.pointer(), head.pointer(),
+                        keyword + (b == null ? " absent" : "[" + b.size() + "]"),
+                        keyword + (h == null ? " absent" : "[" + h.size() + "]"), Map.of("keyword", keyword));
+                continue;
+            }
+            matchVariants(op, location, dir, keyword, b, h, out, visitedRefs);
+        }
+    }
+
+    /**
+     * Members are matched by component name ($ref); inline members are matched by position only
+     * when both sides have the same number of inline members, otherwise reported as UNKNOWN.
+     */
+    private void matchVariants(String op, String location, Direction dir, String keyword, List<SchemaNode> base,
+                               List<SchemaNode> head, Collector out, Set<String> visitedRefs) {
+        Map<String, SchemaNode> baseRefs = byRef(base);
+        Map<String, SchemaNode> headRefs = byRef(head);
+        for (Map.Entry<String, SchemaNode> e : baseRefs.entrySet()) {
+            SchemaNode h = headRefs.get(e.getKey());
+            String memberLocation = location + "<" + keyword + ":" + e.getKey() + ">";
+            if (h == null) {
+                out.add(ChangeType.VARIANT_REMOVED, dir, op, memberLocation, e.getValue().pointer(), null,
+                        e.getKey(), null, Map.of("keyword", keyword));
+            } else {
+                compareSchema(op, memberLocation, dir, e.getValue(), h, out, visitedRefs);
+            }
+        }
+        for (Map.Entry<String, SchemaNode> e : headRefs.entrySet()) {
+            if (!baseRefs.containsKey(e.getKey())) {
+                out.add(ChangeType.VARIANT_ADDED, dir, op, location + "<" + keyword + ":" + e.getKey() + ">", null,
+                        e.getValue().pointer(), null, e.getKey(), Map.of("keyword", keyword));
+            }
+        }
+        List<SchemaNode> baseInline = base.stream().filter(n -> n.refName() == null).toList();
+        List<SchemaNode> headInline = head.stream().filter(n -> n.refName() == null).toList();
+        if (baseInline.size() == headInline.size()) {
+            for (int i = 0; i < baseInline.size(); i++) {
+                compareSchema(op, location + "<" + keyword + "#" + i + ">", dir, baseInline.get(i), headInline.get(i),
+                        out, visitedRefs);
+            }
+        } else {
+            out.add(ChangeType.COMPOSITION_CHANGED, dir, op, location, null, null,
+                    keyword + " inline members: " + baseInline.size(), keyword + " inline members: " + headInline.size(),
+                    Map.of("keyword", keyword));
+        }
+    }
+
+    private static Map<String, SchemaNode> byRef(List<SchemaNode> members) {
+        Map<String, SchemaNode> result = new LinkedHashMap<>();
+        members.stream().filter(n -> n.refName() != null).forEach(n -> result.putIfAbsent(n.refName(), n));
+        return new TreeMap<>(result);
+    }
+
+    // ---------------------------------------------------------------- properties
 
     private void compareProperties(String op, String location, Direction dir, SchemaNode base, SchemaNode head,
                                    Collector out, Set<String> visitedRefs) {
@@ -356,6 +569,68 @@ public class SemanticContractDiffEngine implements ContractDiffEngine {
                 b.toString(), h.toString(), Map.of("kind", kind));
     }
 
+    private void compareSecuritySchemes(SortedMap<String, SecurityScheme> base, SortedMap<String, SecurityScheme> head,
+                                        Collector out) {
+        for (Map.Entry<String, SecurityScheme> e : base.entrySet()) {
+            SecurityScheme b = e.getValue();
+            SecurityScheme h = head.get(e.getKey());
+            String location = "securityScheme " + e.getKey();
+            if (h == null) {
+                out.add(ChangeType.SECURITY_SCHEME_REMOVED, Direction.OPERATION, GLOBAL, location, b.pointer(), null,
+                        e.getKey(), null, Map.of());
+                continue;
+            }
+            if (!b.definition().equals(h.definition())) {
+                out.add(ChangeType.SECURITY_SCHEME_CHANGED, Direction.OPERATION, GLOBAL, location, b.pointer(), h.pointer(),
+                        b.definition(), h.definition(), Map.of("aspect", "definition"));
+            }
+            compareFlows(location, b, h, out);
+        }
+        for (Map.Entry<String, SecurityScheme> e : head.entrySet()) {
+            if (!base.containsKey(e.getKey())) {
+                out.add(ChangeType.SECURITY_SCHEME_ADDED, Direction.OPERATION, GLOBAL, "securityScheme " + e.getKey(),
+                        null, e.getValue().pointer(), null, e.getKey(), Map.of());
+            }
+        }
+    }
+
+    private void compareFlows(String location, SecurityScheme b, SecurityScheme h, Collector out) {
+        for (Map.Entry<String, SecurityScheme.OAuthFlow> f : b.flows().entrySet()) {
+            SecurityScheme.OAuthFlow hf = h.flows().get(f.getKey());
+            String flowLocation = location + " flow " + f.getKey();
+            String pointer = b.pointer() + "/flows/" + f.getKey();
+            String headPointer = h.pointer() + "/flows/" + f.getKey();
+            if (hf == null) {
+                out.add(ChangeType.SECURITY_SCHEME_CHANGED, Direction.OPERATION, GLOBAL, flowLocation, pointer, null,
+                        f.getKey(), null, Map.of("aspect", "flowRemoved"));
+                continue;
+            }
+            SecurityScheme.OAuthFlow bf = f.getValue();
+            if (!Objects.equals(bf.tokenUrl(), hf.tokenUrl()) || !Objects.equals(bf.authorizationUrl(), hf.authorizationUrl())) {
+                out.add(ChangeType.SECURITY_SCHEME_CHANGED, Direction.OPERATION, GLOBAL, flowLocation, pointer, headPointer,
+                        bf.authorizationUrl() + " " + bf.tokenUrl(), hf.authorizationUrl() + " " + hf.tokenUrl(),
+                        Map.of("aspect", "definition"));
+            }
+            diffSet(bf.scopes(), hf.scopes(), scope -> out.add(ChangeType.SECURITY_SCHEME_CHANGED, Direction.OPERATION,
+                    GLOBAL, flowLocation + " scope " + scope, pointer + "/scopes", headPointer + "/scopes", scope, null,
+                    Map.of("aspect", "scopeRemoved")), scope -> out.add(ChangeType.SECURITY_SCHEME_CHANGED,
+                    Direction.OPERATION, GLOBAL, flowLocation + " scope " + scope, pointer + "/scopes",
+                    headPointer + "/scopes", null, scope, Map.of("aspect", "scopeAdded")));
+        }
+        for (String flow : h.flows().keySet()) {
+            if (!b.flows().containsKey(flow)) {
+                out.add(ChangeType.SECURITY_SCHEME_CHANGED, Direction.OPERATION, GLOBAL, location + " flow " + flow, null,
+                        h.pointer() + "/flows/" + flow, null, flow, Map.of("aspect", "flowAdded"));
+            }
+        }
+    }
+
+    private static void diffSet(Set<String> base, Set<String> head, java.util.function.Consumer<String> removed,
+                                java.util.function.Consumer<String> added) {
+        base.stream().filter(v -> !head.contains(v)).forEach(removed);
+        head.stream().filter(v -> !base.contains(v)).forEach(added);
+    }
+
     private static Set<String> securitySet(List<SecurityRequirement> requirements) {
         TreeSet<String> result = new TreeSet<>();
         if (requirements != null) {
@@ -381,6 +656,13 @@ public class SemanticContractDiffEngine implements ContractDiffEngine {
 
     private static String describe(SortedSet<String> types) {
         return types.isEmpty() ? "any" : String.join("|", types);
+    }
+
+    @SuppressWarnings("unused")
+    private static <T> Map<String, T> index(List<T> items, Function<T, String> key) {
+        Map<String, T> result = new TreeMap<>();
+        items.forEach(i -> result.put(key.apply(i), i));
+        return result;
     }
 
     /** Collects changes, dropping exact duplicates while keeping first-seen order. */

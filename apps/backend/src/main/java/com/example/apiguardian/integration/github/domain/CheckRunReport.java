@@ -1,0 +1,226 @@
+package com.example.apiguardian.integration.github.domain;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Renders a pull-request check run from deterministic results. Pure function: no I/O.
+ *
+ * <p>Conclusion policy (fail safely, spec §2): breaking findings, an invalid or removed
+ * specification and a failed analysis all conclude {@code failure}; potentially breaking or
+ * unclassified findings conclude {@code neutral}; only a completed analysis without those
+ * concludes {@code success}. A failure is never reported as "no issues".
+ *
+ * <p>Everything taken from the contract (paths, property names, values) is untrusted and is
+ * rendered inside code spans, so it cannot inject markdown, HTML or {@code @mentions}.
+ */
+public final class CheckRunReport {
+
+    public enum Outcome { ANALYSIS, SPEC_ADDED, SPEC_REMOVED, SPEC_INVALID, BASE_INVALID }
+
+    /** Analysis state and counts; {@code status} is QUEUED, RUNNING, COMPLETED or FAILED. */
+    public record AnalysisView(String status, int breaking, int potentiallyBreaking, int nonBreaking,
+                               int informational, int unknown, String errorCode, String errorMessage) {
+    }
+
+    public record FindingView(String ruleId, String compatibility, String title, String operation, String location,
+                              String baseValue, String headValue, Integer baseLine, Integer headLine,
+                              String remediation, String rootCauseKey) {
+    }
+
+    /**
+     * @param blobUrlBase {@code https://github.com/<owner>/<repo>/blob}, or null to omit source links
+     */
+    public record Input(String checkName, String specPath, String baseSha, String headSha, Outcome outcome,
+                        String outcomeDetail, AnalysisView analysis, List<FindingView> findings, String blobUrlBase,
+                        String detailsUrl) {
+    }
+
+    private static final List<String> ORDER = List.of("BREAKING", "POTENTIALLY_BREAKING", "UNKNOWN", "NON_BREAKING",
+            "INFORMATIONAL");
+    private static final int MAX_GROUPS = 100;
+
+    private CheckRunReport() {
+    }
+
+    public static CheckRun render(Input in) {
+        String name = in.checkName() + " / " + in.specPath();
+        return switch (in.outcome()) {
+            case SPEC_ADDED -> completed(in, name, "success", "New API specification",
+                    "`" + code(in.specPath()) + "` does not exist on the base branch, so there is no previous contract "
+                            + "to compare against. Future changes to it will be analyzed.", "");
+            case SPEC_REMOVED -> completed(in, name, "failure", "API specification removed",
+                    "`" + code(in.specPath()) + "` exists on the base branch but not in this pull request. Removing a "
+                            + "published contract removes every operation it defines.\n\n"
+                            + "If the file was moved, update the specification path registered in API Contract Guardian.", "");
+            case SPEC_INVALID -> completed(in, name, "failure", "API specification is invalid",
+                    "The specification in this pull request could not be parsed or failed validation, so its "
+                            + "compatibility cannot be assessed.\n\n" + quote(in.outcomeDetail()), "");
+            case BASE_INVALID -> completed(in, name, "neutral", "Base specification is invalid",
+                    "The specification on the base branch could not be parsed, so there is nothing reliable to "
+                            + "compare against. The head version is valid.\n\n" + quote(in.outcomeDetail()), "");
+            case ANALYSIS -> analysis(in, name);
+        };
+    }
+
+    private static CheckRun analysis(Input in, String name) {
+        AnalysisView a = in.analysis();
+        switch (a.status()) {
+            case "QUEUED", "RUNNING" -> {
+                return new CheckRun(name, in.headSha(), "in_progress", null, "Analyzing contract changes",
+                        "Comparing `" + code(in.specPath()) + "` between " + shortSha(in.baseSha()) + " and "
+                                + shortSha(in.headSha()) + ".", null, in.detailsUrl());
+            }
+            case "FAILED" -> {
+                return completed(in, name, "failure", "Contract analysis failed",
+                        "The analysis could not be completed (`" + code(a.errorCode()) + "`). This check fails "
+                                + "safely: a failed analysis is never reported as \"no issues\".\n\n"
+                                + quote(a.errorMessage()) + "\n\nAn operator can re-run it from the dashboard or with "
+                                + "`POST /api/v1/analyses/{id}/reprocess`.", "");
+            }
+            default -> {
+                // COMPLETED / PARTIALLY_COMPLETED
+            }
+        }
+        String conclusion = a.breaking() > 0 ? "failure"
+                : a.potentiallyBreaking() > 0 || a.unknown() > 0 ? "neutral" : "success";
+        int total = a.breaking() + a.potentiallyBreaking() + a.nonBreaking() + a.informational() + a.unknown();
+        String title;
+        if (total == 0) {
+            title = "No contract changes";
+        } else if (a.breaking() > 0) {
+            title = plural(a.breaking(), "breaking change") + " (" + plural(total, "finding") + ")";
+        } else if (a.potentiallyBreaking() + a.unknown() > 0) {
+            title = plural(a.potentiallyBreaking() + a.unknown(), "change") + " need review (" + plural(total, "finding") + ")";
+        } else {
+            title = "Backward compatible (" + plural(total, "finding") + ")";
+        }
+
+        String summary = """
+                | Breaking | Potentially breaking | Unknown | Non-breaking | Informational |
+                |---:|---:|---:|---:|---:|
+                | %d | %d | %d | %d | %d |
+                """.formatted(a.breaking(), a.potentiallyBreaking(), a.unknown(), a.nonBreaking(), a.informational());
+        if (in.detailsUrl() != null) {
+            summary += "\n[Open the full analysis](" + in.detailsUrl() + ")\n";
+        }
+        return completed(in, name, conclusion, title, summary, findingsText(in));
+    }
+
+    private static String findingsText(Input in) {
+        Map<String, List<FindingView>> groups = new LinkedHashMap<>();
+        in.findings().stream()
+                .sorted(Comparator.comparingInt((FindingView f) -> rank(f.compatibility())))
+                .forEach(f -> groups.computeIfAbsent(f.rootCauseKey(), k -> new ArrayList<>()).add(f));
+
+        StringBuilder sb = new StringBuilder();
+        int shown = 0;
+        for (List<FindingView> group : groups.values()) {
+            if (shown == MAX_GROUPS) {
+                break;
+            }
+            StringBuilder entry = new StringBuilder();
+            FindingView f = group.getFirst();
+            entry.append("### ").append(label(f.compatibility())).append(" · ").append(f.ruleId()).append(" · ")
+                    .append(f.title()).append('\n');
+            entry.append("- **Where:** `").append(code(f.location())).append("`\n");
+            entry.append("- **Operations:** ");
+            entry.append(String.join(", ", group.stream().map(g -> "`" + code(g.operation()) + "`").distinct().toList()));
+            entry.append('\n');
+            if (f.baseValue() != null || f.headValue() != null) {
+                entry.append("- **Change:** `").append(code(orDash(f.baseValue()))).append("` → `")
+                        .append(code(orDash(f.headValue()))).append("`\n");
+            }
+            String source = sourceLinks(in, f);
+            if (!source.isEmpty()) {
+                entry.append("- **Source:** ").append(source).append('\n');
+            }
+            if (f.remediation() != null && !f.remediation().isBlank()) {
+                entry.append("- **Recommended action:** ").append(f.remediation()).append('\n');
+            }
+            entry.append('\n');
+            if (sb.length() + entry.length() > CheckRun.MAX_TEXT - 400) {
+                break;
+            }
+            sb.append(entry);
+            shown++;
+        }
+        if (shown < groups.size()) {
+            sb.append("_").append(groups.size() - shown).append(" more change(s) not shown")
+                    .append(in.detailsUrl() != null ? "; see the full analysis" : "").append("._\n");
+        }
+        return sb.toString();
+    }
+
+    private static String sourceLinks(Input in, FindingView f) {
+        List<String> links = new ArrayList<>();
+        if (f.headLine() != null) {
+            links.add(link(in, in.headSha(), f.headLine(), "head line " + f.headLine()));
+        }
+        if (f.baseLine() != null) {
+            links.add(link(in, in.baseSha(), f.baseLine(), "base line " + f.baseLine()));
+        }
+        return String.join(" · ", links);
+    }
+
+    private static String link(Input in, String sha, int line, String text) {
+        if (in.blobUrlBase() == null || sha == null) {
+            return text;
+        }
+        String path = in.specPath().replace(" ", "%20").replace(")", "%29");
+        return "[" + text + "](" + in.blobUrlBase() + "/" + sha + "/" + path + "#L" + line + ")";
+    }
+
+    private static CheckRun completed(Input in, String name, String conclusion, String title, String summary, String text) {
+        return new CheckRun(name, in.headSha(), "completed", conclusion, title, summary,
+                text.length() > CheckRun.MAX_TEXT ? text.substring(0, CheckRun.MAX_TEXT) : text, in.detailsUrl());
+    }
+
+    private static int rank(String compatibility) {
+        int i = ORDER.indexOf(compatibility);
+        return i < 0 ? ORDER.size() : i;
+    }
+
+    private static String label(String compatibility) {
+        return switch (compatibility) {
+            case "BREAKING" -> "Breaking";
+            case "POTENTIALLY_BREAKING" -> "Potentially breaking";
+            case "NON_BREAKING" -> "Non-breaking";
+            case "INFORMATIONAL" -> "Informational";
+            default -> "Unknown";
+        };
+    }
+
+    /** Untrusted text inside a code span: no backticks or line breaks, bounded length. */
+    static String code(String value) {
+        if (value == null) {
+            return "";
+        }
+        String clean = value.replace('`', '\'').replaceAll("[\\r\\n]+", " ");
+        return clean.length() > 200 ? clean.substring(0, 200) + "…" : clean;
+    }
+
+    /** Untrusted multi-line text as a fenced block. */
+    private static String quote(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        String clean = value.replace("```", "'''");
+        return "```text\n" + (clean.length() > 2000 ? clean.substring(0, 2000) + "…" : clean) + "\n```";
+    }
+
+    private static String orDash(String value) {
+        return value == null ? "—" : value;
+    }
+
+    private static String shortSha(String sha) {
+        return sha == null ? "?" : "`" + code(sha.length() > 7 ? sha.substring(0, 7) : sha) + "`";
+    }
+
+    private static String plural(int n, String noun) {
+        return n + " " + noun + (n == 1 ? "" : "s");
+    }
+}

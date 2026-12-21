@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -32,14 +33,16 @@ public class AnalysisWorker {
     private final AnalysisJpaRepository analyses;
     private final AnalysisProperties properties;
     private final TransactionTemplate tx;
+    private final ApplicationEventPublisher events;
 
     public AnalysisWorker(AnalysisJobQueue queue, AnalysisProcessor processor, AnalysisJpaRepository analyses,
-                          AnalysisProperties properties, TransactionTemplate tx) {
+                          AnalysisProperties properties, TransactionTemplate tx, ApplicationEventPublisher events) {
         this.queue = queue;
         this.processor = processor;
         this.analyses = analyses;
         this.properties = properties;
         this.tx = tx;
+        this.events = events;
     }
 
     @Scheduled(fixedDelayString = "${guardian.analysis.worker.poll-interval}")
@@ -72,7 +75,10 @@ public class AnalysisWorker {
     }
 
     private void markFailed(UUID analysisId, String code, String message) {
-        tx.executeWithoutResult(s -> analyses.findById(analysisId).ifPresent(a -> a.fail(code, message)));
+        tx.executeWithoutResult(s -> analyses.findById(analysisId).ifPresent(a -> {
+            a.fail(code, message);
+            publish(a);
+        }));
     }
 
     private void retryOrFail(UUID analysisId, RuntimeException cause) {
@@ -82,11 +88,16 @@ public class AnalysisWorker {
             }
             if (a.getAttempts() >= properties.maxAttempts()) {
                 a.fail("ANALYSIS_RETRIES_EXHAUSTED", "Failed after " + a.getAttempts() + " attempts: " + cause.getClass().getSimpleName());
+                publish(a);
             } else {
                 a.scheduleRetry(Instant.now().plus(backoff(a.getAttempts())), "ANALYSIS_ATTEMPT_FAILED",
                         cause.getClass().getSimpleName());
             }
         }));
+    }
+
+    private void publish(AnalysisEntity a) {
+        events.publishEvent(new AnalysisStateChanged(a.getId(), a.getOrganizationId(), a.getStatus().name()));
     }
 
     /** Exponential backoff with full jitter. */

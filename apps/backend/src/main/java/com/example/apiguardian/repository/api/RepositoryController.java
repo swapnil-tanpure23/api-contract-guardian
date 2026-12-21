@@ -35,17 +35,20 @@ public class RepositoryController {
             @NotBlank @Pattern(regexp = NAME) String owner,
             @NotBlank @Pattern(regexp = NAME) String name,
             @NotBlank @Size(max = 255) String defaultBranch,
-            @Size(max = 64) String externalRepositoryId) {
+            @Size(max = 64) @Pattern(regexp = "\\d+", message = "must be the numeric GitHub repository ID") String externalRepositoryId,
+            @Size(max = 32) @Pattern(regexp = "\\d+", message = "must be the numeric GitHub App installation ID") String installationId) {
     }
 
     public record UpdateRepositoryRequest(@Size(min = 1, max = 255) String defaultBranch) {
     }
 
     public record RepositoryResponse(UUID id, String provider, String owner, String name, String fullName,
-                                     String defaultBranch, String status, Instant createdAt, Instant updatedAt) {
+                                     String defaultBranch, String externalRepositoryId, String installationId,
+                                     String status, Instant createdAt, Instant updatedAt) {
         static RepositoryResponse from(CodeRepositoryEntity e) {
             return new RepositoryResponse(e.getId(), e.getProvider(), e.getOwner(), e.getName(),
-                    e.getOwner() + "/" + e.getName(), e.getDefaultBranch(), e.getStatus().name(),
+                    e.getOwner() + "/" + e.getName(), e.getDefaultBranch(), e.getExternalRepositoryId(),
+                    e.getInstallationId(), e.getStatus().name(),
                     e.getCreatedAt(), e.getUpdatedAt());
         }
     }
@@ -59,7 +62,8 @@ public class RepositoryController {
     @PostMapping
     public ResponseEntity<RepositoryResponse> create(TenantId tenant, @Valid @RequestBody CreateRepositoryRequest body) {
         CodeRepositoryEntity created = service.register(tenant, new RepositoryService.RegisterRepository(
-                body.provider(), body.owner(), body.name(), body.defaultBranch(), body.externalRepositoryId()));
+                body.provider(), body.owner(), body.name(), body.defaultBranch(), body.externalRepositoryId(),
+                body.installationId()));
         return ResponseEntity.created(URI.create("/api/v1/repositories/" + created.getId()))
                 .body(RepositoryResponse.from(created));
     }

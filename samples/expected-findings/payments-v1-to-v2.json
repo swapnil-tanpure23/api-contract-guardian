@@ -1,7 +1,7 @@
 {
   "base": "samples/openapi/payments-v1.yaml",
   "head": "samples/openapi/payments-v2.yaml",
-  "ruleSetVersion": "2026.12.0",
+  "ruleSetVersion": "2026.12.1",
   "expectedFindingsByRule": {
     "CG-OP-001": { "compatibility": "BREAKING", "count": 1, "note": "DELETE /payments/{paymentId} removed" },
     "CG-PARAM-001": { "compatibility": "BREAKING", "count": 1, "note": "GET /payments adds required query parameter 'region'" },

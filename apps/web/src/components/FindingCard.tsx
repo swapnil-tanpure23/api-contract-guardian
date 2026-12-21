@@ -1,9 +1,17 @@
 import type { Finding } from '../api/types';
 import { CompatibilityBadge } from './StatusBadge';
 
-/** One evidence-backed finding: rule, exact location, before/after, impact, remediation. */
-export function FindingCard({ finding }: { finding: Finding }) {
+/**
+ * One evidence-backed change: rule, exact location, before/after, impact, remediation.
+ * {@code related} are findings with the same root cause (one edit affecting several operations).
+ */
+export function FindingCard({ finding, related = [finding] }: { finding: Finding; related?: Finding[] }) {
   const { evidence } = finding;
+  const operations = [...new Set(related.map((f) => f.operation).filter((o): o is string => !!o))];
+  const lines = [
+    finding.headLine !== undefined ? `head line ${finding.headLine}` : undefined,
+    finding.baseLine !== undefined ? `base line ${finding.baseLine}` : undefined,
+  ].filter(Boolean);
   return (
     <article className="finding" aria-labelledby={`f-${finding.id}`}>
       <header className="finding-head">
@@ -14,11 +22,16 @@ export function FindingCard({ finding }: { finding: Finding }) {
       </header>
 
       <dl className="facts">
-        {finding.operation && (
+        {operations.length > 0 && (
           <>
-            <dt>Operation</dt>
+            <dt>{operations.length > 1 ? `Operations (${operations.length})` : 'Operation'}</dt>
             <dd>
-              <code>{finding.operation}</code>
+              {operations.map((o, i) => (
+                <span key={o}>
+                  {i > 0 && ', '}
+                  <code>{o}</code>
+                </span>
+              ))}
             </dd>
           </>
         )}
@@ -43,6 +56,7 @@ export function FindingCard({ finding }: { finding: Finding }) {
             <dt>Source</dt>
             <dd>
               <code className="pointer">{finding.headPointer ?? finding.basePointer}</code>
+              {lines.length > 0 && <span className="muted"> ({lines.join(', ')})</span>}
             </dd>
           </>
         )}

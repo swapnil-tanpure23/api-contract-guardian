@@ -45,7 +45,7 @@ public class CodeRepositoryEntity {
     }
 
     public CodeRepositoryEntity(UUID organizationId, String provider, String externalRepositoryId, String owner,
-                                String name, String defaultBranch) {
+                                String name, String defaultBranch, String installationId) {
         this.id = UUID.randomUUID();
         this.organizationId = organizationId;
         this.provider = provider;
@@ -53,6 +53,7 @@ public class CodeRepositoryEntity {
         this.owner = owner;
         this.name = name;
         this.defaultBranch = defaultBranch;
+        this.installationId = installationId;
         this.status = Status.ACTIVE;
         this.createdAt = Instant.now();
         this.updatedAt = this.createdAt;
@@ -78,6 +79,7 @@ public class CodeRepositoryEntity {
     public String getOwner() { return owner; }
     public String getName() { return name; }
     public String getDefaultBranch() { return defaultBranch; }
+    public String getInstallationId() { return installationId; }
     public Status getStatus() { return status; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

@@ -18,6 +18,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -75,7 +76,7 @@ class AnalysisFlowIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.summary.potentiallyBreaking").value(3))
                 .andExpect(jsonPath("$.summary.nonBreaking").value(3))
                 .andExpect(jsonPath("$.aiStatus").value("NOT_REQUESTED"))
-                .andExpect(jsonPath("$.ruleSetVersion").value("2026.12.0"));
+                .andExpect(jsonPath("$.ruleSetVersion").value("2026.12.1"));
 
         perform(org, get("/api/v1/analyses/" + analysisId + "/findings?size=100"))
                 .andExpect(status().isOk())
@@ -90,6 +91,15 @@ class AnalysisFlowIntegrationTest extends IntegrationTest {
         assertThat(reference.get("headPointer").asText()).isEqualTo("/components/schemas/PaymentRequest/properties/reference");
         assertThat(reference.get("evidence").get("remediation").asText()).isNotBlank();
         assertThat(reference.get("aiContributed").asBoolean()).isFalse();
+        assertThat(reference.get("baseLine").asInt()).as("line in payments-v1.yaml").isEqualTo(79);
+        assertThat(reference.get("headLine").asInt()).as("line in payments-v2.yaml").isEqualTo(82);
+
+        // legacyStatus is removed once from the shared Payment schema but affects three operations.
+        List<JsonNode> legacy = Stream.of(json.treeToValue(breaking.get("items"), JsonNode[].class))
+                .filter(f -> f.get("ruleId").asText().equals("CG-RES-010")).toList();
+        assertThat(legacy).hasSize(3);
+        assertThat(legacy.stream().map(f -> f.get("rootCauseKey").asText()).distinct()).hasSize(1);
+        assertThat(legacy).allSatisfy(f -> assertThat(f.get("baseLine").asInt()).isEqualTo(96));
     }
 
     @Test

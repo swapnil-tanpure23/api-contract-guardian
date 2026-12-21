@@ -1,6 +1,8 @@
 package com.example.apiguardian.specification.infrastructure.openapi;
 
+import com.example.apiguardian.specification.domain.Constraints;
 import com.example.apiguardian.specification.domain.ContractParser;
+import com.example.apiguardian.specification.domain.Header;
 import com.example.apiguardian.specification.domain.MediaType;
 import com.example.apiguardian.specification.domain.NormalizedContract;
 import com.example.apiguardian.specification.domain.Operation;
@@ -53,6 +55,7 @@ public class SwaggerContractParser implements ContractParser {
     private static final String PARAMETER_PREFIX = "#/components/parameters/";
     private static final String REQUEST_BODY_PREFIX = "#/components/requestBodies/";
     private static final String RESPONSE_PREFIX = "#/components/responses/";
+    private static final String HEADER_PREFIX = "#/components/headers/";
 
     private final ParserLimits limits;
 
@@ -91,6 +94,15 @@ public class SwaggerContractParser implements ContractParser {
         if (SUPPORTED_PREFIXES.stream().noneMatch(version::startsWith)) {
             throw SpecificationValidationException.of("SPEC_UNSUPPORTED_VERSION",
                     "OpenAPI version " + version + " is not supported; supported versions are 3.0.x and 3.1.x", "/openapi");
+        }
+        // A wrongly typed element is dropped by swagger-parser. Continuing would make the dropped
+        // part look deleted and produce false "removed" findings, so it is fatal, not a warning.
+        List<ValidationIssue> structural = messages.stream()
+                .filter(m -> m.contains("is not of type"))
+                .map(m -> new ValidationIssue("SPEC_INVALID_STRUCTURE", m, null))
+                .toList();
+        if (!structural.isEmpty()) {
+            throw new SpecificationValidationException(structural);
         }
         messages.forEach(m -> warnings.add(new ValidationIssue("SPEC_WARNING", m, null)));
 
@@ -142,14 +154,35 @@ public class SwaggerContractParser implements ContractParser {
 
             TreeMap<String, SecurityScheme> schemes = new TreeMap<>();
             if (components.getSecuritySchemes() != null) {
-                components.getSecuritySchemes().forEach((name, s) -> schemes.put(name, new SecurityScheme(
-                        name,
-                        s.getType() == null ? null : s.getType().toString(),
-                        s.getScheme(),
-                        s.getIn() == null ? null : s.getIn().toString(),
-                        s.getName())));
+                components.getSecuritySchemes().forEach((name, s) -> schemes.put(name, securityScheme(name, s)));
             }
             return new NormalizedContract(version, operations, schemes);
+        }
+
+        private static SecurityScheme securityScheme(String name, io.swagger.v3.oas.models.security.SecurityScheme s) {
+            TreeMap<String, SecurityScheme.OAuthFlow> flows = new TreeMap<>();
+            if (s.getFlows() != null) {
+                putFlow(flows, "implicit", s.getFlows().getImplicit());
+                putFlow(flows, "password", s.getFlows().getPassword());
+                putFlow(flows, "clientCredentials", s.getFlows().getClientCredentials());
+                putFlow(flows, "authorizationCode", s.getFlows().getAuthorizationCode());
+            }
+            return new SecurityScheme(name,
+                    s.getType() == null ? null : s.getType().toString(),
+                    s.getScheme() == null ? null : s.getScheme().toLowerCase(java.util.Locale.ROOT),
+                    s.getIn() == null ? null : s.getIn().toString(),
+                    s.getName(),
+                    s.getOpenIdConnectUrl(),
+                    flows,
+                    "/components/securitySchemes/" + escape(name));
+        }
+
+        private static void putFlow(Map<String, SecurityScheme.OAuthFlow> target, String name,
+                                    io.swagger.v3.oas.models.security.OAuthFlow flow) {
+            if (flow != null) {
+                target.put(name, new SecurityScheme.OAuthFlow(flow.getAuthorizationUrl(), flow.getTokenUrl(),
+                        flow.getScopes() == null ? new TreeSet<>() : new TreeSet<>(flow.getScopes().keySet())));
+            }
         }
 
         private Operation operation(String path, String method, String pointer, PathItem item,
@@ -226,7 +259,31 @@ public class SwaggerContractParser implements ContractParser {
                     throw danglingRef(RESPONSE_PREFIX + name, pointer);
                 }
             }
-            return new Response(status, content(response.getContent(), pointer + "/content"), pointer);
+            return new Response(status, content(response.getContent(), pointer + "/content"),
+                    headers(response.getHeaders(), pointer + "/headers"), pointer);
+        }
+
+        private SortedMap<String, Header> headers(Map<String, io.swagger.v3.oas.models.headers.Header> source, String basePointer) {
+            TreeMap<String, Header> result = new TreeMap<>();
+            if (source == null) {
+                return result;
+            }
+            source.forEach((rawName, h) -> {
+                String pointer = basePointer + "/" + escape(rawName);
+                if (h.get$ref() != null) {
+                    String name = componentName(h.get$ref(), HEADER_PREFIX, pointer);
+                    pointer = "/components/headers/" + escape(name);
+                    h = components.getHeaders() == null ? null : components.getHeaders().get(name);
+                    if (h == null) {
+                        throw danglingRef(HEADER_PREFIX + name, pointer);
+                    }
+                }
+                String name = rawName.toLowerCase(java.util.Locale.ROOT);
+                SchemaNode schema = h.getSchema() == null ? null : schema(h.getSchema(), pointer + "/schema", new ArrayDeque<>(), 0);
+                result.put(name, new Header(name, Boolean.TRUE.equals(h.getRequired()), Boolean.TRUE.equals(h.getDeprecated()),
+                        schema, pointer));
+            });
+            return result;
         }
 
         private SortedMap<String, MediaType> content(Content content, String pointer) {
@@ -259,8 +316,7 @@ public class SwaggerContractParser implements ContractParser {
                 refName = componentName(schema.get$ref(), SCHEMA_PREFIX, pointer);
                 String targetPointer = "/components/schemas/" + escape(refName);
                 if (refStack.contains(refName)) {
-                    return new SchemaNode(new TreeSet<>(), null, new TreeMap<>(), new TreeSet<>(), null, null,
-                            null, null, null, new TreeMap<>(), refName, targetPointer, true);
+                    return SchemaNode.circular(refName, targetPointer);
                 }
                 Schema target = components.getSchemas() == null ? null : components.getSchemas().get(refName);
                 if (target == null) {
@@ -269,7 +325,7 @@ public class SwaggerContractParser implements ContractParser {
                 refStack.push(refName);
                 try {
                     SchemaNode resolved = schema(target, targetPointer, refStack, depth + 1);
-                    return withRef(resolved, refName);
+                    return resolved.withRef(refName);
                 } finally {
                     refStack.pop();
                 }
@@ -306,9 +362,11 @@ public class SwaggerContractParser implements ContractParser {
             SchemaNode items = schema.getItems() == null ? null
                     : schema(schema.getItems(), pointer + "/items", refStack, depth + 1);
 
-            // allOf is flattened into the node: properties, required and types are merged.
+            Constraints constraints = constraints(schema);
+
+            // allOf is flattened into the node: properties, required, types and constraints are merged.
             // This is a documented normalization assumption (see docs/architecture/compatibility-rules.md).
-            TreeMap<String, Integer> composition = new TreeMap<>();
+            TreeMap<String, List<SchemaNode>> variants = new TreeMap<>();
             List<Schema> allOf = schema.getAllOf();
             if (allOf != null) {
                 for (int i = 0; i < allOf.size(); i++) {
@@ -319,17 +377,20 @@ public class SwaggerContractParser implements ContractParser {
                     if (format == null) {
                         format = member.format();
                     }
-                    member.compositionKinds().forEach((k, v) -> composition.merge(k, v, Integer::sum));
+                    if (constraints.equals(Constraints.NONE)) {
+                        constraints = member.constraints();
+                    }
+                    member.variants().forEach((k, v) -> variants.merge(k, v, (a, b) -> {
+                        List<SchemaNode> merged = new ArrayList<>(a);
+                        merged.addAll(b);
+                        return merged;
+                    }));
                 }
             }
-            if (schema.getOneOf() != null) {
-                composition.put("oneOf", schema.getOneOf().size());
-            }
-            if (schema.getAnyOf() != null) {
-                composition.put("anyOf", schema.getAnyOf().size());
-            }
+            addVariants(variants, "oneOf", schema.getOneOf(), pointer, refStack, depth);
+            addVariants(variants, "anyOf", schema.getAnyOf(), pointer, refStack, depth);
             if (schema.getNot() != null) {
-                composition.put("not", 1);
+                variants.put("not", List.of(schema(schema.getNot(), pointer + "/not", refStack, depth + 1)));
             }
 
             String additional = null;
@@ -340,14 +401,39 @@ public class SwaggerContractParser implements ContractParser {
                 additional = "schema";
             }
 
-            return new SchemaNode(types, format, properties, required, enumValues, items,
-                    schema.getReadOnly(), schema.getWriteOnly(), additional, composition, null, pointer, false);
+            return new SchemaNode(types, format, properties, required, enumValues, items, constraints,
+                    schema.getReadOnly(), schema.getWriteOnly(), schema.getDeprecated(), additional, variants,
+                    refName, pointer, false);
         }
 
-        private static SchemaNode withRef(SchemaNode node, String refName) {
-            return new SchemaNode(node.types(), node.format(), node.properties(), node.required(), node.enumValues(),
-                    node.items(), node.readOnly(), node.writeOnly(), node.additionalProperties(),
-                    node.compositionKinds(), refName, node.pointer(), node.circularRef());
+        @SuppressWarnings("rawtypes")
+        private void addVariants(Map<String, List<SchemaNode>> target, String keyword, List<Schema> members,
+                                 String pointer, Deque<String> refStack, int depth) {
+            if (members == null) {
+                return;
+            }
+            List<SchemaNode> nodes = new ArrayList<>(members.size());
+            for (int i = 0; i < members.size(); i++) {
+                nodes.add(schema(members.get(i), pointer + "/" + keyword + "/" + i, refStack, depth + 1));
+            }
+            target.put(keyword, nodes);
+        }
+
+        @SuppressWarnings("rawtypes")
+        private static Constraints constraints(Schema schema) {
+            // OpenAPI 3.0: exclusiveMinimum is a boolean modifier; 3.1: it is the bound itself.
+            Constraints.Bound min = Constraints.Bound.of(schema.getMinimum(), Boolean.TRUE.equals(schema.getExclusiveMinimum()));
+            if (schema.getExclusiveMinimumValue() != null) {
+                min = Constraints.Bound.of(schema.getExclusiveMinimumValue(), true);
+            }
+            Constraints.Bound max = Constraints.Bound.of(schema.getMaximum(), Boolean.TRUE.equals(schema.getExclusiveMaximum()));
+            if (schema.getExclusiveMaximumValue() != null) {
+                max = Constraints.Bound.of(schema.getExclusiveMaximumValue(), true);
+            }
+            return new Constraints(min, max, schema.getMinLength(), schema.getMaxLength(), schema.getPattern(),
+                    schema.getMinItems(), schema.getMaxItems(),
+                    Boolean.TRUE.equals(schema.getUniqueItems()) ? Boolean.TRUE : null,
+                    schema.getMinProperties(), schema.getMaxProperties());
         }
 
         private static List<SecurityRequirement> security(List<io.swagger.v3.oas.models.security.SecurityRequirement> source) {

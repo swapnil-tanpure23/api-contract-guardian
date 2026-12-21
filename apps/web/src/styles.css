@@ -120,3 +120,8 @@ button:disabled { cursor: default; opacity: 0.5; }
   .skeleton { animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: 0.55; } }
 }
+
+/* GitHub check panel */
+.checks ul { list-style: none; padding: 0; margin: 0 0 16px; }
+.check { padding: 10px 12px; border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); margin-bottom: 8px; }
+.check .banner { margin: 8px 0 0; }

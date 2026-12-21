@@ -39,9 +39,24 @@ public record ContractFinding(
     }
 
     public static String fingerprint(String ruleId, ContractChange change) {
+        return hash(ruleId + "|" + change.identity());
+    }
+
+    /**
+     * Groups findings caused by one underlying edit. A change inside a shared component schema is
+     * reported once per operation that uses it; those findings share rule, pointers and values but
+     * differ in operation, so they get the same key. Inline schemas have operation-specific
+     * pointers and therefore stay separate.
+     */
+    public String rootCauseKey() {
+        return hash(String.join("|", ruleId, String.valueOf(basePointer), String.valueOf(headPointer),
+                String.valueOf(baseValue), String.valueOf(headValue)));
+    }
+
+    private static String hash(String value) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest((ruleId + "|" + change.identity()).getBytes(StandardCharsets.UTF_8));
+            byte[] hash = digest.digest(value.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(hash, 0, 16);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 not available", e);

@@ -60,13 +60,13 @@ public class AnalysisController {
     public record FindingResponse(UUID id, String fingerprint, String ruleId, String changeType, String direction,
                                   String compatibility, String severity, String title, String description,
                                   String operation, String location, String basePointer, String headPointer,
-                                  String baseValue, String headValue, Map<String, Object> evidence,
-                                  boolean aiContributed) {
+                                  String baseValue, String headValue, Integer baseLine, Integer headLine,
+                                  String rootCauseKey, Map<String, Object> evidence, boolean aiContributed) {
         static FindingResponse from(ContractFindingEntity f) {
             return new FindingResponse(f.getId(), f.getFingerprint(), f.getRuleId(), f.getChangeType(), f.getDirection(),
                     f.getCompatibility(), f.getSeverity(), f.getTitle(), f.getDescription(), f.getOperation(),
                     f.getLocation(), f.getBasePointer(), f.getHeadPointer(), f.getBaseValue(), f.getHeadValue(),
-                    f.getEvidence(), f.isAiContributed());
+                    f.getBaseLine(), f.getHeadLine(), f.getRootCauseKey(), f.getEvidence(), f.isAiContributed());
         }
     }
 

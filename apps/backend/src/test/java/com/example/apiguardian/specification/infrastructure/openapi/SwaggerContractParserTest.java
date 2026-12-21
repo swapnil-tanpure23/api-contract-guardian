@@ -1,5 +1,9 @@
 package com.example.apiguardian.specification.infrastructure.openapi;
 
+import com.example.apiguardian.support.Fixtures;
+
+import com.example.apiguardian.specification.domain.ValidationIssue;
+
 import static com.example.apiguardian.support.Fixtures.PARSER;
 import static com.example.apiguardian.support.Fixtures.sample;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -165,5 +169,13 @@ class SwaggerContractParserTest {
         SchemaNode b = PARSER.parse(v31).contract().operations().values().iterator().next()
                 .responses().get("200").content().get("application/json").schema();
         assertThat(a.types()).isEqualTo(b.types()).containsExactly("null", "string");
+    }
+
+    @Test
+    void wronglyTypedStructureIsRejectedInsteadOfSilentlyDropped() {
+        assertThatThrownBy(() -> Fixtures.PARSER.parse("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: [a, b]\n"))
+                .isInstanceOf(SpecificationValidationException.class)
+                .satisfies(e -> assertThat(((SpecificationValidationException) e).issues())
+                        .extracting(ValidationIssue::code).contains("SPEC_INVALID_STRUCTURE"));
     }
 }

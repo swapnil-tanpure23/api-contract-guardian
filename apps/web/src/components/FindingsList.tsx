@@ -2,26 +2,48 @@ import { COMPATIBILITY_ORDER, type Compatibility, type Finding } from '../api/ty
 import { FindingCard } from './FindingCard';
 import { compatibilityLabel } from './StatusBadge';
 
-/** Findings grouped by compatibility, most severe group first. */
-export function FindingsList({ findings }: { findings: Finding[] }) {
-  const groups = new Map<Compatibility, Finding[]>();
+/** Groups findings that share a root cause, keeping first-seen order. */
+export function groupByRootCause(findings: Finding[]): Finding[][] {
+  const groups = new Map<string, Finding[]>();
   for (const f of findings) {
-    const list = groups.get(f.compatibility) ?? [];
+    const key = f.rootCauseKey ?? f.fingerprint;
+    const list = groups.get(key) ?? [];
     list.push(f);
-    groups.set(f.compatibility, list);
+    groups.set(key, list);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * Findings grouped by compatibility (most severe first); within a group, one card per root
+ * cause, so a single edit to a shared schema is not repeated once per operation.
+ */
+export function FindingsList({ findings }: { findings: Finding[] }) {
+  const byCompatibility = new Map<Compatibility, Finding[]>();
+  for (const f of findings) {
+    const list = byCompatibility.get(f.compatibility) ?? [];
+    list.push(f);
+    byCompatibility.set(f.compatibility, list);
   }
   return (
     <div className="findings">
-      {COMPATIBILITY_ORDER.filter((c) => groups.has(c)).map((c) => (
-        <section key={c} aria-label={compatibilityLabel(c)}>
-          <h2 className="group-title">
-            {compatibilityLabel(c)} <span className="count">{groups.get(c)!.length}</span>
-          </h2>
-          {groups.get(c)!.map((f) => (
-            <FindingCard key={f.id} finding={f} />
-          ))}
-        </section>
-      ))}
+      {COMPATIBILITY_ORDER.filter((c) => byCompatibility.has(c)).map((c) => {
+        const items = byCompatibility.get(c)!;
+        const causes = groupByRootCause(items);
+        return (
+          <section key={c} aria-label={compatibilityLabel(c)}>
+            <h2 className="group-title">
+              {compatibilityLabel(c)} <span className="count">{items.length}</span>
+              {causes.length < items.length && (
+                <span className="muted small"> from {causes.length} distinct changes</span>
+              )}
+            </h2>
+            {causes.map(([first, ...rest]) =>
+              first ? <FindingCard key={first.id} finding={first} related={[first, ...rest]} /> : null,
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }

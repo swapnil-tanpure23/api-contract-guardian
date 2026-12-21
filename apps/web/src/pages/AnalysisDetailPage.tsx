@@ -4,6 +4,8 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { COMPATIBILITY_ORDER, type Analysis, type Compatibility } from '../api/types';
 import { FindingsList } from '../components/FindingsList';
+import { CommitRef } from '../components/CommitRef';
+import { PullRequestChecks } from '../components/PullRequestChecks';
 import { EmptyState, ErrorState, Loading } from '../components/States';
 import { StatusBadge, compatibilityLabel } from '../components/StatusBadge';
 
@@ -40,7 +42,7 @@ export function AnalysisDetailPage() {
       <div className="page-head">
         <h1>
           {a.pullRequestNumber ? `PR #${a.pullRequestNumber}: ` : ''}
-          <code>{a.baseCommit ?? 'base'}</code> → <code>{a.headCommit ?? 'head'}</code>
+          <CommitRef sha={a.baseCommit} fallback="base" /> → <CommitRef sha={a.headCommit} fallback="head" />
         </h1>
         <StatusBadge status={a.status} />
       </div>
@@ -71,6 +73,8 @@ export function AnalysisDetailPage() {
           Analysis is {a.status.toLowerCase()}… this page updates automatically.
         </div>
       )}
+
+      <PullRequestChecks analysisId={a.analysisId} />
 
       {a.summary && (
         <div className="summary" role="group" aria-label="Filter findings by compatibility">

@@ -1,0 +1,11 @@
+{
+  "action": "opened",
+  "number": 7,
+  "installation": { "id": 1 },
+  "repository": { "id": 900001, "name": "payments-service", "full_name": "demo-gh/payments-service" },
+  "pull_request": {
+    "number": 7,
+    "base": { "ref": "main", "sha": "7d2acd2a58b24ca1bba1c07a784d4b5d12a8ca86" },
+    "head": { "ref": "feature/payments-v2", "sha": "884ccca699c90b6aae022e71609441ec59fe97c7" }
+  }
+}

@@ -1,4 +1,4 @@
-import type { Analysis, Compatibility, Finding, Page, Problem, Repository } from './types';
+import type { Analysis, Compatibility, Finding, Page, Problem, PullRequestCheck, Repository } from './types';
 
 /**
  * LOCAL DEVELOPMENT STUB: the backend's `local` profile trusts this header as the tenant.
@@ -52,6 +52,12 @@ export const api = {
     compatibility.forEach((c) => params.append('compatibility', c));
     return request<Page<Finding>>(`/api/v1/analyses/${encodeURIComponent(id)}/findings?${params}`, signal);
   },
+
+  listChecks: (analysisId: string, signal?: AbortSignal) =>
+    request<Page<PullRequestCheck>>(
+      `/api/v1/integrations/github/checks?analysisId=${encodeURIComponent(analysisId)}&size=20`,
+      signal,
+    ),
 
   listRepositories: (signal?: AbortSignal) => request<Page<Repository>>('/api/v1/repositories?size=200', signal),
 };

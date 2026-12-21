@@ -72,8 +72,31 @@ export interface Finding {
   headPointer?: string;
   baseValue?: string;
   headValue?: string;
+  /** 1-based line of the element in the base / head document, when it could be located. */
+  baseLine?: number;
+  headLine?: number;
+  /** Findings sharing this key come from one underlying edit (e.g. a shared component schema). */
+  rootCauseKey: string;
   evidence: FindingEvidence;
   aiContributed: boolean;
+}
+
+export type CheckConclusion = 'success' | 'neutral' | 'failure';
+
+/** GitHub pull-request check produced for an analysis (GET /api/v1/integrations/github/checks). */
+export interface PullRequestCheck {
+  id: string;
+  analysisId?: string;
+  pullRequestNumber: number;
+  headSha: string;
+  outcome: string;
+  conclusion?: CheckConclusion;
+  title?: string;
+  /** PENDING until published to GitHub; DEAD_LETTERED when publication gave up. */
+  publication: 'PENDING' | 'PUBLISHED' | 'DEAD_LETTERED';
+  errorCode?: string;
+  errorMessage?: string;
+  updatedAt: string;
 }
 
 export interface Repository {

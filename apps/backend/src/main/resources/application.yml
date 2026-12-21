@@ -55,6 +55,24 @@ guardian:
       lease: 5m
       max-attempts: 3
       retry-base-delay: 5s
+  github:
+    # Webhooks are rejected (503) until a secret is set.
+    webhook-secret: ${GITHUB_WEBHOOK_SECRET:}
+    # DISABLED | APP (GitHub App, production) | LOCAL_GIT (development stub)
+    client: ${GITHUB_CLIENT:DISABLED}
+    api-url: ${GITHUB_API_URL:https://api.github.com}
+    app-id: ${GITHUB_APP_ID:}
+    private-key: ${GITHUB_APP_PRIVATE_KEY:}
+    private-key-path: ${GITHUB_APP_PRIVATE_KEY_PATH:}
+    dashboard-url: ${DASHBOARD_URL:}
+    check-name: API Contract Guardian
+    max-webhook-bytes: 5242880
+    worker:
+      enabled: true
+      poll-interval: 1s
+      lease: 2m
+      max-attempts: 5
+      retry-base-delay: 10s
   security:
     # DEV STUB: trust X-Organization-Id header as the tenant. Never enable outside local/test.
     dev-tenant-header-enabled: false
@@ -73,3 +91,10 @@ guardian:
     dev-tenant-header-enabled: true
   cors:
     allowed-origins: "http://localhost:5173"
+  github:
+    # Local development only: a known secret so scripts/simulate_pr_webhook.py can sign requests,
+    # and a client that reads local git checkouts instead of calling GitHub.
+    webhook-secret: ${GITHUB_WEBHOOK_SECRET:local-dev-webhook-secret}
+    client: ${GITHUB_CLIENT:LOCAL_GIT}
+    local-git-root: ${GITHUB_LOCAL_GIT_ROOT:./.data/local-git}
+    dashboard-url: ${DASHBOARD_URL:http://localhost:5173}

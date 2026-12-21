@@ -21,7 +21,7 @@ DEV_ORG = "00000000-0000-0000-0000-000000000001"
 
 def call(api: str, method: str, path: str, body: dict | None = None, ok=(200, 201, 202)) -> tuple[int, dict]:
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(api + path, data=data, method=method, headers={
+    req = urllib.request.Request(api + path, data=data, method=method, headers={  # noqa: S310
         "Content-Type": "application/json", "Accept": "application/json", "X-Organization-Id": DEV_ORG})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 - local dev URL supplied by the user
@@ -78,7 +78,8 @@ def main() -> None:
         print("summary        " + ", ".join(f"{k}={v}" for k, v in analysis["summary"].items()))
         findings = call(args.api, "GET", f"/api/v1/analyses/{analysis_id}/findings?size=200")[1]["items"]
         for f in findings:
-            print(f"  [{f['compatibility']:<20}] {f['ruleId']:<12} {f.get('operation') or '':<28} {f.get('location') or ''}")
+            operation, location = f.get("operation") or "", f.get("location") or ""
+            print(f"  [{f['compatibility']:<20}] {f['ruleId']:<12} {operation:<28} {location}")
     print(f"\nDashboard: http://localhost:5173/analyses/{analysis_id}")
 
 

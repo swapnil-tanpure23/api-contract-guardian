@@ -17,11 +17,17 @@ evidence-backed findings. AI assists with explanations; it never decides what is
 3. Request an analysis of base → head. It is queued durably (`202 Accepted`), processed
    asynchronously by a worker, idempotent, retried with backoff, and never reported as
    "no issues" when it fails.
-4. A deterministic semantic diff + 58-rule compatibility catalog produces findings with rule ID,
+4. A deterministic semantic diff + 80-rule compatibility catalog produces findings with rule ID,
    compatibility, severity, exact JSON Pointers, before/after values, client impact, assumptions
    and remediation. Organization policy can override a rule's classification.
-5. React dashboard lists analyses and shows findings grouped by compatibility.
-6. Python AI service returns grounded explanations for findings: strict output validation,
+5. **GitHub pull requests**: a signed webhook triggers analysis of every registered spec at the
+   PR's base and head commits, and a check run (`failure` / `neutral` / `success`) is published
+   on the PR, created once and then updated. Duplicates are ignored; failures retry and are
+   dead-lettered visibly. See [docs/integrations/github-app.md](docs/integrations/github-app.md).
+   Try it locally without GitHub: `python scripts/simulate_pr_webhook.py`.
+6. Findings carry base/head **line numbers**, and findings from one edit are grouped as one change.
+7. React dashboard lists analyses, shows the PR check, and shows findings grouped by compatibility.
+8. Python AI service returns grounded explanations for findings: strict output validation,
    redaction, prompt-injection delimiting, and a deterministic fallback when the LLM is
    disabled or misbehaves. **Not yet called by the backend** (Phase 5).
 
@@ -58,6 +64,8 @@ cd apps/backend
 
 # 2. In a second terminal: seed a demo analysis (payments v1 -> v2, 7 breaking changes)
 python scripts/demo_analysis.py
+#    ...or simulate a GitHub pull request end to end (git repo + signed webhook + PR check)
+python scripts/simulate_pr_webhook.py
 
 # 3. Dashboard on :5173 (proxies /api to :8080)
 cd apps/web
@@ -67,6 +75,11 @@ npm run dev
 ```
 
 Open the "Dashboard:" link the demo script prints.
+
+If a previous backend was killed rather than stopped with Ctrl+C, its embedded PostgreSQL can
+keep port 54329 busy. Stop that `postgres` process, or run a second instance with
+`GUARDIAN_DEV_PG_PORT`, `GUARDIAN_DEV_PG_DATA` and `APP_PORT` set. The dashboard honours
+`WEB_PORT` and `API_PROXY_TARGET`.
 
 ### With Docker / your own PostgreSQL
 

@@ -129,6 +129,27 @@ public class ExplanationService {
                 unsupported);
     }
 
+    /**
+     * The grounded request the AI stage would send for the worst {@code maxRootCauses} root causes:
+     * findings plus their linked, tenant-scoped context. Used by agent workflows (ADR 0010).
+     */
+    public ExplanationRequest contextRequest(UUID organizationId, UUID analysisId, int maxRootCauses) {
+        AnalysisEntity analysis = analyses.findByIdAndOrganizationId(analysisId, organizationId)
+                .orElseThrow(() -> new IllegalStateException("Analysis " + analysisId + " not found"));
+        List<ContractFindingEntity> representatives = representatives(organizationId, analysisId).stream()
+                .limit(maxRootCauses).toList();
+        if (representatives.isEmpty()) {
+            return new ExplanationRequest(analysisId.toString(), null, null, List.of(), List.of());
+        }
+        indexer.indexSnapshot(organizationId, analysis.getBaseSnapshotId());
+        indexer.indexSnapshot(organizationId, analysis.getHeadSnapshotId());
+        KnowledgeRetriever.Scope scope = retriever.scope(organizationId, analysis.getRepositoryId(),
+                analysis.getBaseSnapshotId(), analysis.getHeadSnapshotId());
+        String repository = repositories.findById(analysis.getRepositoryId())
+                .map(r -> r.getOwner() + "/" + r.getName()).orElse(null);
+        return request(analysis, repository, representatives, scope);
+    }
+
     /** One finding per root cause, worst first, at most {@code maxRootCauses}. */
     List<ContractFindingEntity> representatives(UUID organizationId, UUID analysisId) {
         List<ContractFindingEntity> all = findings.findByAnalysisIdAndOrganizationId(analysisId, organizationId,

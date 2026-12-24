@@ -21,6 +21,13 @@ class Settings(BaseSettings):
     ai_base_url: str = "https://api.openai.com/v1"
     ai_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     ai_max_retries: int = Field(default=1, ge=0, le=3)
+    # Agent workflows (ADR 0010): unavailable until the internal token is set.
+    backend_url: str = "http://localhost:8080"
+    backend_internal_token: SecretStr | None = None
+    contract_mcp_url: str = "http://localhost:8100/mcp"
+    tool_timeout_seconds: float = Field(default=35.0, gt=0, le=120)
+    # Keep below the backend's AGENT_RUN_TIMEOUT so this service reports the timeout itself.
+    workflow_timeout_seconds: float = Field(default=270.0, gt=0, le=1800)
     max_findings_per_request: int = Field(default=100, ge=1, le=500)
 
     @model_validator(mode="after")

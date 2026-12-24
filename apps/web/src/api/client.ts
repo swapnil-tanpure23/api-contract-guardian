@@ -21,6 +21,9 @@ import type {
   Explanations,
   KnowledgeDocument,
   KnowledgeDocumentKind,
+  Approval,
+  ToolCall,
+  WorkflowRun,
 } from './types';
 
 /**
@@ -180,6 +183,28 @@ export const api = {
     call<void>('DELETE', `/api/v1/knowledge/documents/${encodeURIComponent(id)}`),
   reindexKnowledge: () =>
     call<{ deletedChunks: number; documents: number; documentChunks: number }>('POST', '/api/v1/knowledge/reindex'),
+
+  listWorkflows: (analysisId: string, signal?: AbortSignal) =>
+    request<{ enabled: boolean; runs: WorkflowRun[] }>(
+      `/api/v1/analyses/${encodeURIComponent(analysisId)}/workflows`,
+      signal,
+    ),
+  startWorkflow: (analysisId: string, publishComment: boolean) =>
+    call<WorkflowRun>('POST', `/api/v1/analyses/${encodeURIComponent(analysisId)}/workflows`, {
+      workflowType: 'CONTRACT_REVIEW',
+      publishComment,
+    }),
+  cancelWorkflow: (runId: string) =>
+    call<WorkflowRun>('POST', `/api/v1/workflows/${encodeURIComponent(runId)}/cancel`),
+  listToolCalls: (runId: string, signal?: AbortSignal) =>
+    request<ToolCall[]>(`/api/v1/workflows/${encodeURIComponent(runId)}/tool-calls`, signal),
+  listApprovals: (signal?: AbortSignal) => request<Approval[]>('/api/v1/approvals', signal),
+  decideApproval: (approval: Approval, decision: 'approve' | 'reject', note: string) =>
+    call<Approval>('POST', `/api/v1/approvals/${encodeURIComponent(approval.id)}/${decision}`, {
+      // Binds the decision to the text that was on screen.
+      payloadSha256: approval.payloadSha256,
+      ...(note.trim() ? { note: note.trim() } : {}),
+    }),
 
   listAuditEvents: (page: number, signal?: AbortSignal) =>
     request<Page<AuditEvent>>(`/api/v1/audit-events?page=${page}&size=50`, signal),

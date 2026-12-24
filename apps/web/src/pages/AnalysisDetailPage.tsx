@@ -9,6 +9,7 @@ import { ConsumerImpact } from '../components/ConsumerImpact';
 import { ExplanationStatus } from '../components/Explanation';
 import { hasRole, useAccess } from '../auth/AuthContext';
 import { PullRequestChecks } from '../components/PullRequestChecks';
+import { WorkflowPanel } from '../components/WorkflowPanel';
 import { EmptyState, ErrorState, Loading } from '../components/States';
 import { StatusBadge, compatibilityLabel } from '../components/StatusBadge';
 
@@ -112,6 +113,14 @@ export function AnalysisDetailPage() {
 
       {finished(a) && explanations.isSuccess && (
         <ExplanationStatus analysisId={a.analysisId} data={explanations.data} canRequest={hasRole(role, 'MEMBER')} />
+      )}
+
+      {a.status === 'COMPLETED' && (
+        <WorkflowPanel
+          analysisId={a.analysisId}
+          hasPullRequest={a.pullRequestNumber != null}
+          canRun={hasRole(role, 'MEMBER')}
+        />
       )}
 
       {finished(a) && <h2>Findings</h2>}

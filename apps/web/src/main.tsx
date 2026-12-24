@@ -8,6 +8,7 @@ import { hasRole, useAccess } from './auth/AuthContext';
 import { AuthGate } from './auth/AuthGate';
 import { AnalysesPage } from './pages/AnalysesPage';
 import { AnalysisDetailPage } from './pages/AnalysisDetailPage';
+import { ApprovalsPage } from './pages/ApprovalsPage';
 import { AuditPage } from './pages/AuditPage';
 import { KnowledgePage } from './pages/KnowledgePage';
 import { MembersPage } from './pages/MembersPage';
@@ -53,6 +54,7 @@ function Shell() {
           </NavLink>
           <NavLink to="/consumers">Consumers</NavLink>
           <NavLink to="/knowledge">Knowledge</NavLink>
+          <NavLink to="/approvals">Approvals</NavLink>
           {!devMode && <NavLink to="/members">Members</NavLink>}
           {admin && <NavLink to="/audit">Audit log</NavLink>}
         </nav>
@@ -65,6 +67,7 @@ function Shell() {
           <Route path="/consumers" element={<ConsumersPage />} />
           <Route path="/consumers/:consumerId" element={<ConsumerDetailPage />} />
           <Route path="/knowledge" element={<KnowledgePage />} />
+          <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/members" element={<MembersPage />} />
           <Route path="/audit" element={<AuditPage />} />
           <Route path="*" element={<main><h1>Page not found</h1><Link to="/">Go to analyses</Link></main>} />

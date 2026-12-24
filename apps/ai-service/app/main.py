@@ -20,10 +20,11 @@ from app.providers import (
 )
 from app.redaction import redact
 from app.schemas import EmbeddingRequest, EmbeddingResponse, ExplanationRequest, ExplanationResponse
+from app.workflows.runner import WorkflowRunRequest, WorkflowRunResponse, WorkflowUnavailable, run_workflow
 
 logging.basicConfig(level=logging.INFO, format='{"level":"%(levelname)s","logger":"%(name)s","msg":"%(message)s"}')
 
-app = FastAPI(title="API Contract Guardian - AI Service", version="0.2.0")
+app = FastAPI(title="API Contract Guardian - AI Service", version="0.3.0")
 
 MAX_EMBED_CHARS = 8000
 
@@ -58,11 +59,15 @@ _provider: LlmProvider | None = None
 _embeddings: EmbeddingProvider | None = None
 
 
-def get_explainer(settings: Settings = Depends(get_settings)) -> Explainer:  # noqa: B008
+def get_provider(settings: Settings = Depends(get_settings)) -> LlmProvider:  # noqa: B008
     global _provider
     if _provider is None:
         _provider = build_provider(settings)
-    return Explainer(_provider)
+    return _provider
+
+
+def get_explainer(provider: LlmProvider = Depends(get_provider)) -> Explainer:  # noqa: B008
+    return Explainer(provider)
 
 
 def get_embeddings(settings: Settings = Depends(get_settings)) -> EmbeddingProvider | None:  # noqa: B008
@@ -107,6 +112,19 @@ async def explain(
     if len(request.findings) > settings.max_findings_per_request:
         raise HTTPException(status_code=422, detail=f"at most {settings.max_findings_per_request} findings per request")
     return await explainer.explain(request)
+
+
+@app.post("/v1/workflows/runs", response_model=WorkflowRunResponse, response_model_by_alias=True)
+async def run(
+    request: WorkflowRunRequest,
+    provider: LlmProvider = Depends(get_provider),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+) -> WorkflowRunResponse:
+    """Runs or resumes one workflow attempt. 503 means: retry, nothing completed is lost."""
+    try:
+        return await run_workflow(request, settings, provider)
+    except WorkflowUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"workflow interrupted: {exc}") from exc
 
 
 @app.post("/v1/embeddings", response_model=EmbeddingResponse)

@@ -55,11 +55,20 @@ public class HttpAiServiceClient implements AiServiceClient {
         return post("v1/embeddings", Map.of("texts", texts), EmbeddingResponse.class);
     }
 
+    @Override
+    public WorkflowRunResponse runWorkflow(WorkflowRunRequest request, Duration runTimeout) {
+        return post("v1/workflows/runs", request, WorkflowRunResponse.class, runTimeout);
+    }
+
     private <T> T post(String path, Object body, Class<T> type) {
+        return post(path, body, type, timeout);
+    }
+
+    private <T> T post(String path, Object body, Class<T> type, Duration requestTimeout) {
         HttpRequest.Builder builder;
         try {
             builder = HttpRequest.newBuilder(base.resolve(path))
-                    .timeout(timeout)
+                    .timeout(requestTimeout)
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(body)));

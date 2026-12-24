@@ -44,6 +44,21 @@ jobs:
       - run: ruff check .
       - run: python -m pytest -q
 
+  mcp-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mcp-servers/contract-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.lock
+      - run: ruff check .
+      - run: python -m pytest -q
+
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 10

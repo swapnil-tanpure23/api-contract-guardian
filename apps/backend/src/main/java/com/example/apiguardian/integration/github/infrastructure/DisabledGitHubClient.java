@@ -24,6 +24,11 @@ public class DisabledGitHubClient implements GitHubClient {
     }
 
     @Override
+    public long createIssueComment(RepoRef repo, int pullRequestNumber, String body) {
+        throw disabled();
+    }
+
+    @Override
     public void updateCheckRun(RepoRef repo, long checkRunId, CheckRun checkRun) {
         throw disabled();
     }

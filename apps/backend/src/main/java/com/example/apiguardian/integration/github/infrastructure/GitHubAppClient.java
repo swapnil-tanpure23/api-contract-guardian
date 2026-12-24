@@ -102,6 +102,14 @@ public class GitHubAppClient implements GitHubClient {
     }
 
     @Override
+    public long createIssueComment(RepoRef repo, int pullRequestNumber, String body) {
+        ObjectNode payload = json.createObjectNode();
+        payload.put("body", body);
+        return sendJson(repo, "POST", repoUri(repo, "issues/" + pullRequestNumber + "/comments"), payload)
+                .path("id").asLong();
+    }
+
+    @Override
     public void updateCheckRun(RepoRef repo, long checkRunId, CheckRun checkRun) {
         sendJson(repo, "PATCH", repoUri(repo, "check-runs/" + checkRunId), checkRunBody(checkRun));
     }

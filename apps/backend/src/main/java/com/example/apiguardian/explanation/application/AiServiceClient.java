@@ -1,6 +1,8 @@
 package com.example.apiguardian.explanation.application;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Port to the AI service. Wire records mirror the service's v2 contract (apps/ai-service/app/schemas.py).
@@ -39,6 +41,27 @@ public interface AiServiceClient {
     }
 
     record Citation(String kind, String id, String ruleId, String pointer, ContextSource source) {
+    }
+
+    /**
+     * Runs (or resumes, from its checkpoint) an agent workflow until it completes, fails or waits for
+     * approval (ADR 0010). {@code capability} authorizes the run's tool calls and checkpoint writes.
+     */
+    default WorkflowRunResponse runWorkflow(WorkflowRunRequest request, Duration timeout) {
+        throw new AiServiceException("Workflows are not supported by this client", false, null);
+    }
+
+    record WorkflowRunRequest(String runId, String workflowType, String analysisId, String capability,
+                              boolean publishComment) {
+        @Override
+        public String toString() {
+            return "WorkflowRunRequest[runId=" + runId + ", workflowType=" + workflowType + "]";
+        }
+    }
+
+    /** {@code status}: COMPLETED, AWAITING_APPROVAL or FAILED. */
+    record WorkflowRunResponse(String runId, String status, String provider, String model, String promptVersion,
+                               Map<String, Object> result, String errorCode, String errorMessage) {
     }
 
     record EmbeddingResponse(String model, int dimensions, List<List<Float>> vectors) {

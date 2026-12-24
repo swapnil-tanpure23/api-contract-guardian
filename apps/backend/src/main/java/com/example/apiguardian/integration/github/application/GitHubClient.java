@@ -22,6 +22,12 @@ public interface GitHubClient {
 
     void updateCheckRun(RepoRef repo, long checkRunId, CheckRun checkRun);
 
+    /**
+     * Posts a comment on a pull request (an issue comment) and returns its ID. A write: callers must
+     * hold an executed-once approval (ADR 0010); this port does no authorization of its own.
+     */
+    long createIssueComment(RepoRef repo, int pullRequestNumber, String body);
+
     /** Web URL prefix for blob links ({@code .../owner/name/blob}), or null if not linkable. */
     String blobUrlBase(RepoRef repo);
 }

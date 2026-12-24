@@ -106,6 +106,14 @@ public class LocalGitClient implements GitHubClient {
     }
 
     @Override
+    public long createIssueComment(RepoRef repo, int pullRequestNumber, String body) {
+        long id = checkRunIds.incrementAndGet();
+        log.info("[local-git] comment {} on {}/{}#{} ({} chars)", id, repo.owner(), repo.name(), pullRequestNumber,
+                body.length());
+        return id;
+    }
+
+    @Override
     public void updateCheckRun(RepoRef repo, long checkRunId, CheckRun checkRun) {
         log(repo, checkRunId, checkRun);
     }

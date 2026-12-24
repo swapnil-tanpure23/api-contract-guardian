@@ -61,6 +61,8 @@ function mockApi(
     vi.fn(async (url: string) => {
       const body: unknown = url.includes('/impact')
         ? { status: 'NO_CONSUMERS_REGISTERED', relevantFindings: 1, registeredConsumers: 0, consumers: [], transitive: [], findingsWithoutKnownConsumers: [] }
+        : url.includes('/workflows')
+        ? { enabled: false, runs: [] }
         : url.includes('/explanations')
         ? explanations
         : url.includes('/findings')

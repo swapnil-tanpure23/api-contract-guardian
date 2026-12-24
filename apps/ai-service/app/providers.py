@@ -7,7 +7,7 @@ from typing import Protocol
 
 import httpx
 
-from app.prompts import OUTPUT_JSON_SCHEMA, SYSTEM_PROMPT
+from app.prompts import EXPLAIN_FINDINGS, PromptTask
 
 log = logging.getLogger(__name__)
 
@@ -20,7 +20,7 @@ class LlmProvider(Protocol):
     name: str
     model: str | None
 
-    async def complete_json(self, user_message: str) -> dict: ...
+    async def complete_json(self, user_message: str, task: PromptTask = EXPLAIN_FINDINGS) -> dict: ...
 
 
 class EmbeddingProvider(Protocol):
@@ -75,7 +75,7 @@ class DisabledProvider:
     name = "none"
     model = None
 
-    async def complete_json(self, user_message: str) -> dict:
+    async def complete_json(self, user_message: str, task: PromptTask = EXPLAIN_FINDINGS) -> dict:
         raise ProviderError("AI provider disabled")
 
 
@@ -96,17 +96,17 @@ class OpenAIProvider:
         self._max_retries = max_retries
         self._client = client or httpx.AsyncClient(timeout=httpx.Timeout(timeout_seconds))
 
-    async def complete_json(self, user_message: str) -> dict:
+    async def complete_json(self, user_message: str, task: PromptTask = EXPLAIN_FINDINGS) -> dict:
         body = {
             "model": self.model,
             "temperature": 0,
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": task.system_prompt},
                 {"role": "user", "content": user_message},
             ],
             "response_format": {
                 "type": "json_schema",
-                "json_schema": {"name": "finding_explanations", "strict": True, "schema": OUTPUT_JSON_SCHEMA},
+                "json_schema": {"name": task.name, "strict": True, "schema": task.output_schema},
             },
         }
         headers = {"Authorization": f"Bearer {self._api_key}"}

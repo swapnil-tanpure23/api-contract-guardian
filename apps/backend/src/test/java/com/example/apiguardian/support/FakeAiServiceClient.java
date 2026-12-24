@@ -63,6 +63,21 @@ public class FakeAiServiceClient implements AiServiceClient {
                 fallback ? "PROVIDER_ERROR" : null, 0, 0, explanations);
     }
 
+    private volatile Function<WorkflowRunRequest, WorkflowRunResponse> workflow;
+
+    /** Scripts the agent: called once per attempt, on the worker's thread. */
+    public void workflow(Function<WorkflowRunRequest, WorkflowRunResponse> script) {
+        this.workflow = script;
+    }
+
+    @Override
+    public WorkflowRunResponse runWorkflow(WorkflowRunRequest request, java.time.Duration timeout) {
+        if (workflow == null) {
+            throw new AiServiceException("no workflow scripted", false, null);
+        }
+        return workflow.apply(request);
+    }
+
     @Override
     public EmbeddingResponse embed(List<String> texts) {
         throw new AiServiceException("embeddings are not scripted", false, null);

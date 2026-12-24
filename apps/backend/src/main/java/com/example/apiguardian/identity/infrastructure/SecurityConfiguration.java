@@ -86,6 +86,8 @@ public class SecurityConfiguration {
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info",
                                 "/actuator/prometheus").permitAll()
                         .requestMatchers("/error").permitAll()
+                        // Authenticated by X-Internal-Token plus a run-bound capability (ADR 0010).
+                        .requestMatchers("/internal/v1/**").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll())
                 .csrf(c -> c.csrfTokenRepository(csrfTokens)

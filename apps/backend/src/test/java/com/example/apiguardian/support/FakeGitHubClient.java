@@ -59,6 +59,33 @@ public class FakeGitHubClient implements GitHubClient {
         published.add(new Published(repo.owner() + "/" + repo.name(), checkRunId, false, checkRun));
     }
 
+    public record Comment(String repository, int pullRequestNumber, long id, String body) {
+    }
+
+    private final java.util.concurrent.atomic.AtomicReference<GitHubApiException> nextCommentFailure =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    public void failNextComment(GitHubApiException failure) {
+        nextCommentFailure.set(failure);
+    }
+
+    private final List<Comment> comments = Collections.synchronizedList(new ArrayList<>());
+
+    @Override
+    public long createIssueComment(RepoRef repo, int pullRequestNumber, String body) {
+        GitHubApiException failure = nextCommentFailure.getAndSet(null);
+        if (failure != null) {
+            throw failure;
+        }
+        long id = ids.incrementAndGet();
+        comments.add(new Comment(repo.owner() + "/" + repo.name(), pullRequestNumber, id, body));
+        return id;
+    }
+
+    public List<Comment> comments(String owner, String name) {
+        return comments.stream().filter(c -> c.repository().equals(owner + "/" + name)).toList();
+    }
+
     @Override
     public String blobUrlBase(RepoRef repo) {
         return "https://github.example/" + repo.owner() + "/" + repo.name() + "/blob";

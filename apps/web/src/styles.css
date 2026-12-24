@@ -128,7 +128,7 @@ button:disabled { cursor: default; opacity: 0.5; }
 
 /* Sign-in, navigation, account */
 .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
-.nav { display: flex; gap: 4px; flex: 1; }
+.nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 280px; }
 .nav a { padding: 8px 10px; border-radius: var(--radius); color: var(--muted); text-decoration: none; min-height: 40px; display: inline-flex; align-items: center; }
 .nav a.active { color: var(--text); background: var(--gray-bg); font-weight: 600; }
 .account { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -167,3 +167,17 @@ td code, .check code { overflow-wrap: anywhere; }
 .explanation ul { margin: 4px 0 8px; }
 .evidence-grounded { color: var(--green); background: var(--green-bg); }
 .evidence-insufficient { color: var(--amber); background: var(--amber-bg); }
+
+/* Agent workflows and approvals (ADR 0010) */
+.workflow { margin: 24px 0; }
+.workflow > h2 { margin-bottom: 4px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0; }
+.actions label { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; }
+.actions input[type='checkbox'] { min-height: 0; width: 18px; height: 18px; }
+.status-awaiting_approval, .status-pending, .status-executing { color: var(--amber); background: var(--amber-bg); }
+.status-executed { color: var(--green); background: var(--green-bg); }
+.status-rejected { color: var(--red); background: var(--red-bg); }
+.scenario { border-top: 1px solid var(--border); padding: 8px 0; }
+.scenario summary, .workflow details > summary { cursor: pointer; min-height: 24px; overflow-wrap: anywhere; }
+.payload { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--gray-bg); border-radius: var(--radius); padding: 12px; margin: 10px 0; max-height: 480px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
+.approval .field { display: flex; flex-direction: column; gap: 4px; max-width: 480px; }

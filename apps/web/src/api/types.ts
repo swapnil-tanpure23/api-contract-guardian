@@ -333,3 +333,64 @@ export interface KnowledgeDocument {
   createdBy: string;
   createdAt: string;
 }
+
+export type WorkflowStatus = 'QUEUED' | 'RUNNING' | 'AWAITING_APPROVAL' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+
+export interface TestScenario {
+  id: string;
+  title: string;
+  operation?: string;
+  kind: string;
+  priority: 'HIGH' | 'MEDIUM' | 'LOW';
+  findings: string[];
+  steps: string[];
+  expected: string;
+  /** Nothing is executed yet: every scenario is only planned. */
+  status: 'PLANNED';
+  /** BASELINE: derived from the rule. AGENT: proposed by the model and validated. */
+  source: 'BASELINE' | 'AGENT';
+}
+
+export interface WorkflowRun {
+  id: string;
+  analysisId: string;
+  workflowType: 'CONTRACT_REVIEW';
+  status: WorkflowStatus;
+  publishComment: boolean;
+  requestedBy: string;
+  attempts: number;
+  result?: { summary?: string; testPlan?: { scenarios: TestScenario[] } };
+  provider?: string;
+  model?: string;
+  errorCode?: string;
+  createdAt: string;
+  completedAt?: string;
+}
+
+export interface ToolCall {
+  id: string;
+  toolName: string;
+  status: 'SUCCEEDED' | 'FAILED' | 'DENIED' | 'TIMED_OUT';
+  approvalStatus: string;
+  durationMs: number;
+  errorCode?: string;
+  createdAt: string;
+}
+
+export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXECUTING' | 'EXECUTED' | 'EXPIRED';
+
+export interface Approval {
+  id: string;
+  workflowRunId: string;
+  analysisId: string;
+  action: 'POST_PR_COMMENT';
+  scope: { repository: string; pullRequestNumber: number; headSha: string };
+  payload: string;
+  payloadSha256: string;
+  status: ApprovalStatus;
+  requestedAt: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  decisionNote?: string;
+  executedAt?: string;
+}

@@ -3,9 +3,8 @@
 Detects API contract changes, classifies their compatibility deterministically, and shows
 evidence-backed findings. AI assists with explanations; it never decides what is breaking.
 
-> Built from `API_Contract_Guardian_Specification.md` v1.0. This repository currently implements
-> **Phase 0 + the "Recommended First Build" vertical slice (spec §31)** plus the deterministic
-> engine of Phase 2. See [docs/product/implementation-status.md](docs/product/implementation-status.md)
+> Built from `API_Contract_Guardian_Specification.md` v1.0. This repository implements
+> phases 0 and 2 to 6, and the security part of phase 8. See [docs/product/implementation-status.md](docs/product/implementation-status.md)
 > for exactly what exists and what does not.
 
 ## What works today
@@ -33,7 +32,10 @@ evidence-backed findings. AI assists with explanations; it never decides what is
    check and findings grouped by compatibility.
 9. Python AI service returns grounded explanations for findings: strict output validation,
    redaction, prompt-injection delimiting, and a deterministic fallback when the LLM is
-   disabled or misbehaves. **Not yet called by the backend** (Phase 5).
+   disabled or misbehaves. The backend calls it after each analysis when `AI_ENABLED=true`.
+10. **Agent review** (LangGraph, optional): explains findings, plans tests and drafts a pull request
+    comment. Agents use only allowlisted MCP tools, every call is recorded, and nothing is posted
+    until an admin approves the exact text. Runs survive restarts.
 
 ## Architecture
 
@@ -42,13 +44,18 @@ apps/web (React/TS) ──/api──▶ apps/backend (Spring Boot modular monoli
                                  │  repository · specification · analysis modules
                                  │  AnalysisWorker ◀─ durable job queue (analysis table, SKIP LOCKED)
                                  └─ artifact store (content-addressed; filesystem adapter in dev)
-apps/ai-service (FastAPI) ── LLM provider port (none | openai)       [not wired to backend yet]
+                                 │  explanation and workflow workers
+                                 ▼
+apps/ai-service (FastAPI, LangGraph) ── LLM provider port (none | openai)
+        │ MCP, with the run's capability
+        ▼
+mcp-servers/contract-server ──▶ backend tool gateway (/internal/v1: allowlist, scope, approval, audit)
 ```
 
 Details: [system overview](docs/architecture/system-overview.md) ·
 [analysis workflow](docs/architecture/analysis-workflow.md) ·
 [compatibility rules](docs/architecture/compatibility-rules.md) ·
-[ADRs](docs/adr/) · [threat model](docs/security/threat-model.md)
+[MCP security](docs/architecture/mcp-security.md) · [ADRs](docs/adr/) · [threat model](docs/security/threat-model.md)
 
 ## Prerequisites
 
@@ -108,11 +115,28 @@ python -m venv .venv
 `AI_PROVIDER=none` (default) returns deterministic template explanations. To use a model set
 `AI_PROVIDER=openai`, `AI_API_KEY`, `AI_MODEL` (see `.env.example`).
 
+### Agent review
+
+Needs the AI service above and the MCP server. Set the same `BACKEND_INTERNAL_TOKEN` (any long
+random value) in all three terminals, and `AGENTS_ENABLED=true` for the backend.
+
+```powershell
+cd mcp-servers/contract-server
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.lock
+.venv\Scripts\python -m contract_server        # http://localhost:8100/mcp
+```
+
+Then run `python scripts/simulate_pr_webhook.py`, open the analysis, start an agent review with
+"Draft a pull request comment" ticked, and decide on the **Approvals** page. Locally the comment
+is only logged by the `LOCAL_GIT` client.
+
 ## Tests
 
 ```powershell
-cd apps/backend; ./mvnw verify            # 55 tests: parser, rule matrix, fixtures, HTTP+PostgreSQL integration
+cd apps/backend; ./mvnw verify            # 157 tests: parser, rule matrix, fixtures, HTTP+PostgreSQL integration
 cd apps/ai-service; .venv\Scripts\ruff check .; .venv\Scripts\python -m pytest
+cd mcp-servers/contract-server; .venv\Scripts\ruff check .; .venv\Scripts\python -m pytest
 cd apps/web; npm run lint; npm run typecheck; npm test; npm run build
 ```
 
@@ -159,13 +183,20 @@ startup refuses that mode under any other profile.
 | GET/POST | `/api/v1/knowledge/documents` | list / add a Markdown policy, migration guide or architecture note (adding: ADMIN) |
 | GET/DELETE | `/api/v1/knowledge/documents/{id}` | read / delete (ADMIN) |
 | POST | `/api/v1/knowledge/reindex` | drop and rebuild the organization's knowledge index (ADMIN) |
+| POST/GET | `/api/v1/analyses/{id}/workflows` | start an agent review (`{workflowType, publishComment}`) / list runs ([ADR 0010](docs/adr/0010-agent-workflows-and-mcp.md)) |
+| GET | `/api/v1/workflows/{id}` | status, summary and test plan |
+| GET | `/api/v1/workflows/{id}/tool-calls` | every tool call of the run, refused ones included |
+| POST | `/api/v1/workflows/{id}/cancel` | stop a run and expire its pending approval |
+| GET | `/api/v1/approvals[/{id}]?status=PENDING` | what agents asked to post, with the exact text |
+| POST | `/api/v1/approvals/{id}/approve`, `/reject` | decide (ADMIN); `payloadSha256` must match the text reviewed |
 
 ## Repository layout
 
 ```text
 apps/backend        Spring Boot 3.5 / Java 21 modular monolith (api-server + analysis worker)
-apps/ai-service     FastAPI service: grounded explanations, provider abstraction
+apps/ai-service     FastAPI service: grounded explanations, LangGraph workflows, provider abstraction
 apps/web            React 19 + TypeScript dashboard
+mcp-servers/        contract MCP server (facade over the backend's tool gateway)
 samples/            OpenAPI fixtures + expected findings (shared by backend tests)
 docs/               architecture, ADRs, security, runbooks, API guidelines
 infrastructure/     docker compose for local dependencies

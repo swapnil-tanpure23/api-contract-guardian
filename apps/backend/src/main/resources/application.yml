@@ -8,6 +8,11 @@ spring:
     hikari:
       maximum-pool-size: 10
       connection-timeout: 5000
+  task:
+    scheduling:
+      pool:
+        # One per poller: a slow AI call or workflow run must not hold up deterministic analysis.
+        size: 8
   jpa:
     open-in-view: false
     hibernate:
@@ -103,6 +108,20 @@ guardian:
       enabled: true
       poll-interval: 2s
       lease: 5m
+      max-attempts: 3
+      retry-base-delay: 30s
+  agents:
+    # Agent workflows and the tool gateway (ADR 0010). Off by default.
+    enabled: ${AGENTS_ENABLED:false}
+    # Required by /internal/v1/** (AI service and MCP server send it as X-Internal-Token).
+    internal-token: ${BACKEND_INTERNAL_TOKEN:}
+    tool-timeout: 20s
+    run-timeout: ${AGENT_RUN_TIMEOUT:300s}
+    readable-paths: ["docs/**", "*.md", "**/*.md", "openapi/**/*.{yaml,yml,json}", "openapi/*.{yaml,yml,json}"]
+    worker:
+      enabled: true
+      poll-interval: 2s
+      lease: 2m
       max-attempts: 3
       retry-base-delay: 30s
   auth:

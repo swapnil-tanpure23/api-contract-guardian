@@ -59,6 +59,33 @@ jobs:
       - run: ruff check .
       - run: python -m pytest -q
 
+  test-runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/test-runner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.lock
+      - run: ruff check .
+      - run: python -m pytest -q
+      # The container must pass its own isolation checks with the documented limits, and refuse without them.
+      - name: Isolation of the container
+        working-directory: .
+        env:
+          TEST_RUNNER_TOKEN: ci-only
+          COMPOSE_FILE: infrastructure/compose/test-runner.yml
+        run: |
+          docker compose build
+          docker compose run --rm test-runner python -c "from test_runner.isolation import problems; p = problems(); print(p); raise SystemExit(bool(p))"
+          status=0
+          docker run --rm -e TEST_RUNNER_TOKEN=ci-only "$(docker compose config --images)" || status=$?
+          test "$status" -eq 3
+
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 10

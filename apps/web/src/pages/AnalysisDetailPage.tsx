@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import { COMPATIBILITY_ORDER, type Analysis, type Compatibility, type Explanation } from '../api/types';
 import { FindingsList } from '../components/FindingsList';
 import { CommitRef } from '../components/CommitRef';
+import { ContractTests } from '../components/ContractTests';
 import { ConsumerImpact } from '../components/ConsumerImpact';
 import { ExplanationStatus } from '../components/Explanation';
 import { hasRole, useAccess } from '../auth/AuthContext';
@@ -37,7 +38,7 @@ export function AnalysisDetailPage() {
     enabled: finished(analysis.data),
     refetchInterval: (q) => (q.state.data?.aiStatus === 'PENDING' || q.state.data?.aiStatus === 'RUNNING' ? 3000 : false),
   });
-  const { role } = useAccess();
+  const { role, devMode } = useAccess();
   const byFinding = new Map<string, Explanation>((explanations.data?.explanations ?? []).map((e) => [e.findingId, e]));
 
   const toggle = (c: Compatibility) =>
@@ -120,6 +121,15 @@ export function AnalysisDetailPage() {
           analysisId={a.analysisId}
           hasPullRequest={a.pullRequestNumber != null}
           canRun={hasRole(role, 'MEMBER')}
+        />
+      )}
+
+      {a.status === 'COMPLETED' && (
+        <ContractTests
+          analysisId={a.analysisId}
+          repositoryId={a.repositoryId}
+          canRun={hasRole(role, 'MEMBER')}
+          canManageTargets={devMode || hasRole(role, 'ADMIN')}
         />
       )}
 

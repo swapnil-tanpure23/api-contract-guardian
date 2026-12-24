@@ -23,6 +23,10 @@ import type {
   KnowledgeDocumentKind,
   Approval,
   ToolCall,
+  TestRun,
+  TestRunDetail,
+  TestSuite,
+  TestTarget,
   WorkflowRun,
 } from './types';
 
@@ -205,6 +209,34 @@ export const api = {
       payloadSha256: approval.payloadSha256,
       ...(note.trim() ? { note: note.trim() } : {}),
     }),
+
+  listTestSuites: (analysisId: string, signal?: AbortSignal) =>
+    request<TestSuite[]>(`/api/v1/analyses/${encodeURIComponent(analysisId)}/test-plans`, signal),
+  generateTests: (analysisId: string) =>
+    call<TestSuite>('POST', `/api/v1/analyses/${encodeURIComponent(analysisId)}/test-plans`),
+  exportPostman: (suiteId: string) => request<unknown>(`/api/v1/test-plans/${encodeURIComponent(suiteId)}/postman`),
+  listTestTargets: (repositoryId: string, signal?: AbortSignal) =>
+    request<TestTarget[]>(`/api/v1/repositories/${encodeURIComponent(repositoryId)}/test-targets`, signal),
+  createTestTarget: (
+    repositoryId: string,
+    body: { name: string; baseUrl: string; allowMutations: boolean; parameterValues: Record<string, string> },
+  ) => call<TestTarget>('POST', `/api/v1/repositories/${encodeURIComponent(repositoryId)}/test-targets`, body),
+  deleteTestTarget: (id: string) => call<void>('DELETE', `/api/v1/test-targets/${encodeURIComponent(id)}`),
+  listTestRuns: (analysisId: string, signal?: AbortSignal) =>
+    request<{ enabled: boolean; runs: TestRun[] }>(
+      `/api/v1/analyses/${encodeURIComponent(analysisId)}/test-runs`,
+      signal,
+    ),
+  startTestRun: (suite: TestSuite, targetId: string) =>
+    call<TestRun>('POST', '/api/v1/test-runs', {
+      testPlanId: suite.id,
+      targetId,
+      // Binds the run to the tests that were on screen.
+      contentSha256: suite.contentSha256,
+    }),
+  getTestRun: (id: string, signal?: AbortSignal) =>
+    request<TestRunDetail>(`/api/v1/test-runs/${encodeURIComponent(id)}`, signal),
+  cancelTestRun: (id: string) => call<TestRun>('POST', `/api/v1/test-runs/${encodeURIComponent(id)}/cancel`),
 
   listAuditEvents: (page: number, signal?: AbortSignal) =>
     request<Page<AuditEvent>>(`/api/v1/audit-events?page=${page}&size=50`, signal),

@@ -124,6 +124,18 @@ guardian:
       lease: 2m
       max-attempts: 3
       retry-base-delay: 30s
+  testing:
+    # Contract test runs (ADR 0011). Off by default; generating and exporting tests always works.
+    enabled: ${TEST_RUNS_ENABLED:false}
+    # Required by the test runner (X-Runner-Token). Must differ from BACKEND_INTERNAL_TOKEN.
+    runner-token: ${TEST_RUNNER_TOKEN:}
+    require-isolation: ${TEST_REQUIRE_ISOLATION:true}
+    allow-http-targets: false
+    run-timeout: 5m
+    request-timeout: 10s
+    lease: 60s
+    queue-timeout: 10m
+    sweep-interval: 5s
   auth:
     # "Sign in with GitHub" uses the GitHub App's OAuth client. Sign-in is off while unset.
     github:
@@ -147,6 +159,8 @@ spring:
       on-profile: local
   flyway:
     locations: classpath:db/migration,classpath:db/seed
+    # The dev seed is V1000, so on an existing local database every newer migration arrives "late".
+    out-of-order: true
 server:
   servlet:
     session:
@@ -156,6 +170,8 @@ guardian:
   security:
     dev-tenant-header-enabled: true
     secure-cookies: false
+  testing:
+    allow-http-targets: true
   auth:
     success-url: ${AUTH_SUCCESS_URL:http://localhost:5173/}
   cors:

@@ -1,0 +1,30 @@
+# Isolated test runner (ADR 0011). Run from the repo root, with TEST_RUNNER_TOKEN and
+# RUNNER_ALLOWED_HOSTS set:
+#   docker compose -f infrastructure/compose/test-runner.yml up --build
+# The runner checks these limits itself and refuses to start without them.
+name: api-contract-guardian-test-runner
+
+services:
+  test-runner:
+    build: ../../apps/test-runner
+    environment:
+      BACKEND_URL: ${RUNNER_BACKEND_URL:-http://host.docker.internal:8080}
+      TEST_RUNNER_TOKEN: ${TEST_RUNNER_TOKEN:?set TEST_RUNNER_TOKEN}
+      RUNNER_ALLOWED_HOSTS: ${RUNNER_ALLOWED_HOSTS:-}
+      RUNNER_ALLOW_PRIVATE_ADDRESSES: ${RUNNER_ALLOW_PRIVATE_ADDRESSES:-false}
+      RUNNER_TARGET_HEADERS: ${RUNNER_TARGET_HEADERS:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 1.0
+    pids_limit: 64
+    restart: on-failure
+    # Its own network, apart from other containers. Compose cannot filter egress by host: the runner
+    # enforces RUNNER_ALLOWED_HOSTS itself. In production, add a network policy or egress proxy too.
+    networks: [runner]
+
+networks:
+  runner:

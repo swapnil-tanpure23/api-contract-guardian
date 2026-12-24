@@ -44,7 +44,8 @@ public class AnalysisEntity {
     /** Written by the AI stage through JDBC (ADR 0009); JPA never overwrites it after insert. */
     @Column(name = "ai_status", nullable = false, updatable = false)
     private String aiStatus;
-    @Column(name = "test_status", nullable = false)
+    /** Written by test runs through JDBC (ADR 0011); JPA never overwrites it after insert. */
+    @Column(name = "test_status", nullable = false, updatable = false)
     private String testStatus;
     @Column(name = "rule_set_version", nullable = false, updatable = false)
     private String ruleSetVersion;

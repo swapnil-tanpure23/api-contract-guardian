@@ -21,6 +21,7 @@ import json
 import os
 import pathlib
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -51,6 +52,12 @@ def call(api, method, path, body=None, ok=(200, 201, 202), headers=None, raw=Non
         sys.exit(f"Cannot reach {api}: {e.reason}. Is the backend running?")
 
 
+def _delete_read_only(function, path, _error):
+    """Git marks its object files read-only, which stops Windows from deleting them."""
+    os.chmod(path, stat.S_IWRITE)
+    function(path)
+
+
 def git(repo, *args):
     env = dict(os.environ, GIT_AUTHOR_NAME="demo", GIT_AUTHOR_EMAIL="demo@example.com",
                GIT_COMMITTER_NAME="demo", GIT_COMMITTER_EMAIL="demo@example.com")
@@ -66,7 +73,7 @@ def build_repository(git_root: pathlib.Path, base_file: pathlib.Path, head_file:
     if repo.exists():
         if not (repo / ".git").is_dir():
             sys.exit(f"{repo} exists and is not a git repository; refusing to delete it")
-        shutil.rmtree(repo)
+        shutil.rmtree(repo, onexc=_delete_read_only)
     (repo / "api").mkdir(parents=True)
     git(repo, "init", "-q", "-b", "main")
     (repo / SPEC_PATH).write_bytes(base_file.read_bytes())

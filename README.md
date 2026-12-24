@@ -4,7 +4,7 @@ Detects API contract changes, classifies their compatibility deterministically, 
 evidence-backed findings. AI assists with explanations; it never decides what is breaking.
 
 > Built from `API_Contract_Guardian_Specification.md` v1.0. This repository implements
-> phases 0 and 2 to 6, and the security part of phase 8. See [docs/product/implementation-status.md](docs/product/implementation-status.md)
+> phases 0 and 2 to 7, and the security part of phase 8. See [docs/product/implementation-status.md](docs/product/implementation-status.md)
 > for exactly what exists and what does not.
 
 ## What works today
@@ -36,6 +36,9 @@ evidence-backed findings. AI assists with explanations; it never decides what is
 10. **Agent review** (LangGraph, optional): explains findings, plans tests and drafts a pull request
     comment. Agents use only allowlisted MCP tools, every call is recorded, and nothing is posted
     until an admin approves the exact text. Runs survive restarts.
+11. **Contract tests**: generates the requests an existing client would send, runs them against a
+    deployment through an isolated runner, and links failures to the findings that predict them.
+    Results come only from the runner. Suites export to Postman.
 
 ## Architecture
 
@@ -50,6 +53,8 @@ apps/ai-service (FastAPI, LangGraph) ── LLM provider port (none | openai)
         │ MCP, with the run's capability
         ▼
 mcp-servers/contract-server ──▶ backend tool gateway (/internal/v1: allowlist, scope, approval, audit)
+
+apps/test-runner (locked-down container) ── pulls runs from the backend ──▶ sends tests to the allowed target
 ```
 
 Details: [system overview](docs/architecture/system-overview.md) ·
@@ -131,11 +136,38 @@ Then run `python scripts/simulate_pr_webhook.py`, open the analysis, start an ag
 "Draft a pull request comment" ticked, and decide on the **Approvals** page. Locally the comment
 is only logged by the `LOCAL_GIT` client.
 
+### Contract tests
+
+Generating and exporting tests needs no setup: open a completed analysis and choose "Generate
+tests". To run them locally, start the backend with `TEST_RUNS_ENABLED=true`,
+`TEST_RUNNER_TOKEN=<any random value>` and, because there is no container here,
+`TEST_REQUIRE_ISOLATION=false`. Then, in two more terminals:
+
+```powershell
+python scripts/demo_payments_service.py      # a service with the breaking v2 behaviour, port 9100
+```
+
+```powershell
+cd apps/test-runner
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.lock
+$env:TEST_RUNNER_TOKEN = "<the same value>"
+$env:RUNNER_ALLOWED_HOSTS = "127.0.0.1:9100"
+$env:RUNNER_ALLOW_PRIVATE_ADDRESSES = "true"
+$env:RUNNER_ALLOW_UNISOLATED = "true"
+.venv\Scripts\python -m test_runner
+```
+
+On the analysis page add the target `http://127.0.0.1:9100` with `pay_1` as the payment ID, and
+run the tests. Outside local development use the container
+(`infrastructure/compose/test-runner.yml`); see the [runbook](docs/runbooks/contract-tests.md).
+
 ## Tests
 
 ```powershell
-cd apps/backend; ./mvnw verify            # 157 tests: parser, rule matrix, fixtures, HTTP+PostgreSQL integration
+cd apps/backend; ./mvnw verify            # 181 tests: parser, rule matrix, fixtures, HTTP+PostgreSQL integration
 cd apps/ai-service; .venv\Scripts\ruff check .; .venv\Scripts\python -m pytest
+cd apps/test-runner; .venv\Scripts\ruff check .; .venv\Scripts\python -m pytest
 cd mcp-servers/contract-server; .venv\Scripts\ruff check .; .venv\Scripts\python -m pytest
 cd apps/web; npm run lint; npm run typecheck; npm test; npm run build
 ```
@@ -189,12 +221,20 @@ startup refuses that mode under any other profile.
 | POST | `/api/v1/workflows/{id}/cancel` | stop a run and expire its pending approval |
 | GET | `/api/v1/approvals[/{id}]?status=PENDING` | what agents asked to post, with the exact text |
 | POST | `/api/v1/approvals/{id}/approve`, `/reject` | decide (ADMIN); `payloadSha256` must match the text reviewed |
+| POST/GET | `/api/v1/analyses/{id}/test-plans` | generate contract tests / list suites ([ADR 0011](docs/adr/0011-contract-tests-and-isolated-runner.md)) |
+| GET | `/api/v1/test-plans/{id}/postman` | export as a Postman collection |
+| POST/GET | `/api/v1/repositories/{id}/test-targets` | register (ADMIN) / list where tests may be sent |
+| DELETE | `/api/v1/test-targets/{id}` | delete a target (ADMIN) |
+| POST | `/api/v1/test-runs` | run a reviewed suite (`{testPlanId, targetId, contentSha256}`) → `202` |
+| GET | `/api/v1/analyses/{id}/test-runs`, `/api/v1/test-runs/{id}[/report]` | runs / results and failure groups / stored report |
+| POST | `/api/v1/test-runs/{id}/cancel` | stop a run |
 
 ## Repository layout
 
 ```text
 apps/backend        Spring Boot 3.5 / Java 21 modular monolith (api-server + analysis worker)
 apps/ai-service     FastAPI service: grounded explanations, LangGraph workflows, provider abstraction
+apps/test-runner    isolated runner for generated contract tests
 apps/web            React 19 + TypeScript dashboard
 mcp-servers/        contract MCP server (facade over the backend's tool gateway)
 samples/            OpenAPI fixtures + expected findings (shared by backend tests)

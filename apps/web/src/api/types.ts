@@ -394,3 +394,94 @@ export interface Approval {
   decisionNote?: string;
   executedAt?: string;
 }
+
+export type TestKind = 'POSITIVE' | 'BOUNDARY' | 'SERIALIZATION' | 'NEGATIVE' | 'AUTHENTICATION';
+
+/** A generated contract test. Data only: the runner interprets it, nothing is executed as code. */
+export interface TestDefinition {
+  id: string;
+  name: string;
+  kind: TestKind;
+  operation: string;
+  findings: string[];
+  mutating: boolean;
+  request: {
+    method: string;
+    path: string;
+    parameters: { in: string; name: string; values: string[]; synthetic: boolean }[];
+    contentType?: string;
+    body?: unknown;
+    sendCredentials: boolean;
+  };
+  expect: { statuses: string[]; bodies: Record<string, { schema: unknown; present: string[][] }> };
+}
+
+export interface TestSuite {
+  id: string;
+  analysisId: string;
+  contentSha256: string;
+  testCount: number;
+  createdBy: string;
+  createdAt: string;
+  content: { tests: TestDefinition[]; notCovered: { operation: string; reason: string }[] };
+}
+
+export interface TestTarget {
+  id: string;
+  repositoryId: string;
+  name: string;
+  baseUrl: string;
+  allowMutations: boolean;
+  parameterValues: Record<string, string>;
+}
+
+export type TestRunStatus = 'QUEUED' | 'RUNNING' | 'PASSED' | 'FAILED' | 'ERROR' | 'INCONCLUSIVE' | 'CANCELLED';
+
+export interface TestRun {
+  id: string;
+  analysisId: string;
+  testSuiteId: string;
+  targetName: string;
+  baseUrl: string;
+  status: TestRunStatus;
+  requestedBy: string;
+  runnerId?: string;
+  isolation?: 'container' | 'none';
+  totalTests: number;
+  passedTests: number;
+  failedTests: number;
+  erroredTests: number;
+  skippedTests: number;
+  durationMs?: number;
+  errorCode?: string;
+  createdAt: string;
+  completedAt?: string;
+}
+
+export interface TestCaseResult {
+  testId: string;
+  requestLine?: string;
+  status: 'PASSED' | 'FAILED' | 'ERROR' | 'SKIPPED';
+  reason?: string;
+  message?: string;
+  httpStatus?: number;
+  bodyExcerpt?: string;
+  assertions: { name: string; outcome: 'PASSED' | 'FAILED' | 'NOT_CHECKED'; detail?: string }[];
+  durationMs?: number;
+}
+
+export interface FailureGroup {
+  category: string;
+  title: string;
+  likelyCause: string;
+  /** True when a finding of the analysis explains the failure. */
+  predicted: boolean;
+  tests: string[];
+  findings: string[];
+}
+
+export interface TestRunDetail {
+  run: TestRun;
+  results: TestCaseResult[];
+  failureGroups: FailureGroup[];
+}
